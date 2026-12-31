@@ -18,12 +18,10 @@ pub struct Ground {
     pub color: Handle<Image>,
     #[texture(103, dimension = "2d_array")]
     pub normal: Handle<Image>,
-    /// What each street plan covers: no grass, lawn, gravel, levelled.
+    /// What each street plan covers: no grass, lawn, gravel, levelled. One more layer says which plan each map cell uses:
+    /// browsers allow only 16 textures per surface, and this surface needs every one.
     #[texture(104, dimension = "2d_array")]
     pub plans: Handle<Image>,
-    /// Which plan each map cell uses.
-    #[texture(105, sample_type = "u_int")]
-    pub kinds: Handle<Image>,
 }
 /// The street plans as textures, shared by the ground and the grass.
 #[derive(Resource, Clone)]
@@ -32,8 +30,13 @@ impl FromWorld for Plans {
     fn from_world(world: &mut World) -> Self {
         use sim::plan::{ALL, KINDS, MAP_W, N, PLANS};
         let mut images = world.resource_mut::<Assets<Image>>();
-        let data = ALL.iter().flat_map(|p| p.mask.iter().flatten().copied()).collect();
-        let mut plans = Image::new(Extent3d { width: N as u32, height: N as u32, depth_or_array_layers: PLANS as u32 }, TextureDimension::D2, data, TextureFormat::Rgba8Unorm, RenderAssetUsages::RENDER_WORLD);
+        let mut data: Vec<u8> = ALL.iter().flat_map(|p| p.mask.iter().flatten().copied()).collect();
+        const W: usize = MAP_W as usize;
+        const { assert!(W <= N) };
+        let at = data.len();
+        data.resize(at + N * N * 4, 0);
+        for (i, k) in KINDS.iter().enumerate() { data[at + (i / W * N + i % W) * 4] = *k; }
+        let mut plans = Image::new(Extent3d { width: N as u32, height: N as u32, depth_or_array_layers: PLANS as u32 + 1 }, TextureDimension::D2, data, TextureFormat::Rgba8Unorm, RenderAssetUsages::RENDER_WORLD);
         plans.texture_view_descriptor = Some(TextureViewDescriptor { dimension: Some(TextureViewDimension::D2Array), ..default() });
         plans.sampler = ImageSampler::linear();
         let kinds = Image::new(Extent3d { width: MAP_W as u32, height: MAP_W as u32, depth_or_array_layers: 1 }, TextureDimension::D2, KINDS.clone(), TextureFormat::R8Uint, RenderAssetUsages::RENDER_WORLD);
@@ -87,7 +90,7 @@ pub fn layered(photos: &[Handle<Image>], images: &mut Assets<Image>) -> Option<(
 }
 fn stack(mut commands: Commands, photos: Res<Photos>, plans: Res<Plans>, mut images: ResMut<Assets<Image>>, mut mats: ResMut<Assets<GroundMat>>) {
     let Some((color, normal)) = layered(&photos.images, &mut images) else { return };
-    let extension = Ground { look: Vec4::new(std::env::var("MESO_WET").ok().and_then(|v| v.parse().ok()).unwrap_or(0.25), 0.0, 0.0, 0.0), color, normal, plans: plans.plans.clone(), kinds: plans.kinds.clone() };
+    let extension = Ground { look: Vec4::new(std::env::var("MESO_WET").ok().and_then(|v| v.parse().ok()).unwrap_or(0.25), 0.0, 0.0, 0.0), color, normal, plans: plans.plans.clone() };
     commands.insert_resource(GroundReady(mats.add(ExtendedMaterial { base: StandardMaterial { perceptual_roughness: 0.95, reflectance: 0.35, ..default() }, extension })));
 }
 /// Appends an image and all its smaller versions. Color is averaged in linear light so distant ground keeps its brightness.

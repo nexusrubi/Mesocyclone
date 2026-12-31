@@ -12,7 +12,6 @@ import bevy_pbr::render::{
 @group(constants::MATERIAL_BIND_GROUP) @binding(102) var photo_s: sampler;
 @group(constants::MATERIAL_BIND_GROUP) @binding(103) var bumps: texture_2d_array<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(104) var plans: texture_2d_array<f32>;
-@group(constants::MATERIAL_BIND_GROUP) @binding(105) var kinds: texture_2d<u32>;
 
 const GAP: f32 = 800.0;
 const CELLS: i32 = 128;
@@ -20,7 +19,7 @@ const CELLS: i32 = 128;
 fn plan(p: vec2<f32>) -> vec4<f32> {
     let c = round(p / GAP); let at = vec2<i32>(c) + CELLS / 2;
     var k = 0;
-    if at.x >= 0 && at.y >= 0 && at.x < CELLS && at.y < CELLS { k = i32(textureLoad(kinds, at, 0).r); }
+    if at.x >= 0 && at.y >= 0 && at.x < CELLS && at.y < CELLS { k = i32(round(textureLoad(plans, at, i32(textureNumLayers(plans)) - 1, 0).r * 255.0)); }
     return textureSampleLevel(plans, photo_s, p / GAP - c + 0.5, k, 0.0);
 }
 fn hash(p: vec2<f32>) -> f32 { let q = fract(p * vec2(0.1031, 0.1030)); let d = dot(q, q.yx + 33.33); return fract((q.x + q.y + 2.0 * d) * (q.x + d)); }

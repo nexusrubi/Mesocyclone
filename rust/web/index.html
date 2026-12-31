@@ -73,7 +73,7 @@ h2{font-size:16px;margin:16px 0 8px}
   <h2>Tornado</h2><div class="row six" id="kinds"></div>
   <h2>Time of day</h2><div class="row" id="hours"></div>
   <button id="go"><i></i><span>Start chasing</span></button>
-  <p class="small">Keys: WASD or arrows to drive, Space hand brake, E deploy, H lights, T skip an hour, R repair. The first start downloads about DOWNLOAD_MB MB, so use Wi-Fi.<br><a href="classic.html">Play the older, lighter version</a> · <a href="credits.html">Credits</a></p>
+  <p class="small">Keys: WASD or arrows to drive, Space hand brake, E deploy, H lights, T skip an hour, R repair. The first start downloads about 130 MB, so use Wi-Fi.<br><a href="classic.html">Play the older, lighter version</a> · <a href="credits.html">Credits</a></p>
 </div></main>
 <div id="sorry"><div><h1 id="sorryTitle">This browser can't run it</h1><p id="sorryText"></p><a href="classic.html">Play the older version</a></div></div>
 <script type="module">
@@ -100,7 +100,7 @@ const ratio = Math.min(devicePixelRatio, matchMedia('(pointer:coarse)').matches 
 Object.defineProperty(window, 'devicePixelRatio', { get: () => ratio });
 if (window.ResizeObserverEntry) delete ResizeObserverEntry.prototype.devicePixelContentBoxSize;
 
-const SIZES = { 'pkg/game1.wasm': WASM_A, 'pkg/game2.wasm': WASM_B, 'models.bin': MODELS_SIZE, 'sheets.bin': SHEETS_SIZE };
+const SIZES = { 'pkg/game1.bin': WASM_A, 'pkg/game2.bin': WASM_B, 'models.bin': MODELS_SIZE, 'sheets.bin': SHEETS_SIZE };
 let got = 0; const total = Object.values(SIZES).reduce((a, b) => a + b);
 async function load(name) {
   const r = await fetch(name); if (!r.ok) throw new Error(`${name} did not load (${r.status})`);

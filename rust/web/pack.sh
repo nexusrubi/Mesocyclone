@@ -14,8 +14,7 @@ python3 -I - <<'P'
 from PIL import Image; import glob
 for f in glob.glob('/tmp/claude-0/s/042782374113/scratchpad/site/assets/ground/*.jpg'): Image.open(f).save(f,quality=78)
 P
-split -n 2 -d -a 1 --numeric-suffixes=1 --additional-suffix=.wasm $O/pkg/game.wasm $O/pkg/game && rm $O/pkg/game.wasm
+split -n 2 -d -a 1 --numeric-suffixes=1 --additional-suffix=.bin $O/pkg/game.wasm $O/pkg/game && rm $O/pkg/game.wasm
 cp $S/index.src.html $O/index.html
-for p in "WASM_A pkg/game1.wasm" "WASM_B pkg/game2.wasm" "MODELS_SIZE models.bin" "SHEETS_SIZE sheets.bin"; do set -- $p; sed -i "s/$1/$(stat -c %s $O/$2)/" $O/index.html; done
-sed -i "s/DOWNLOAD_MB/$(($(du -cm $O/assets $O/pkg $O/*.bin | tail -1 | cut -f1) / 10 * 10 + 10))/" $O/index.html
+for p in "WASM_A pkg/game1.bin" "WASM_B pkg/game2.bin" "MODELS_SIZE models.bin" "SHEETS_SIZE sheets.bin"; do set -- $p; sed -i "s/$1/$(stat -c %s $O/$2)/" $O/index.html; done
 du -sm $O $O/*; find $O -type f | wc -l; find $O -size +31M; ls -la $O/pkg
