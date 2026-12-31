@@ -53,7 +53,7 @@ fn events(mut desk: ResMut<Desk>, cars: Query<&Drive>, mut out: MessageWriter<No
             if a >= 1.0 && b < 1.0 { say(if i == 0 { What::AirUp } else { What::Spike }, 0.6); }
         }
         // the spikes snap: steel giving way, then the body wrenching loose
-        if c.torn && !was.torn { say(What::Metal, 1.6); say(What::Slam, 1.2); let now = desk.now; desk.late.extend([(now + 0.35, What::Metal, 1.3, 1.0), (now + 0.9, What::Metal, 1.0, 1.0)]); }
+        if c.torn && !was.torn { say(What::Metal, 2.4); say(What::Slam, 1.2); let now = desk.now; desk.late.extend([(now + 0.35, What::Metal, 1.9, 1.0), (now + 0.9, What::Metal, 1.4, 1.0)]); }
         let hit = c.vel.as_vec3().distance(was.vel);
         if hit > 2.6 { say(What::Slam, (hit * 0.16).min(1.4)); if hit > 4.5 { say(What::Metal, (hit * 0.11).min(1.4)); } }
         if c.speed().abs() > 6.0 && c.brk > 0.9 && c.wheels.iter().any(|w| w.slip > 1.0) { say(What::Skid, 0.6); }
@@ -119,7 +119,8 @@ fn play(mut commands: Commands, mut desk: ResMut<Desk>, shot: Res<Shot>, mut hea
     due.sort_by(|a, b| b.1.total_cmp(&a.1));
     for (what, loud, pitch) in due {
         let (n, k, gap) = what.takes();
-        if desk.last.get(&what).is_some_and(|t| now - t < gap) { continue; }
+        // a big one is never held back by a small one just before it
+        if loud < 1.1 && desk.last.get(&what).is_some_and(|t| now - t < gap) { continue; }
         desk.last.insert(what, now);
         desk.turn = desk.turn.wrapping_mul(31).wrapping_add(17);
         let (f, pitch) = (file(n, k, 1 + (desk.turn >> 3) % k), pitch * (0.92 + 0.16 * ((desk.turn % 97) as f32 / 97.0)));
