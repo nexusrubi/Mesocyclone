@@ -81,7 +81,9 @@ impl Frame {
             let roof = matches!(p.kind, Kind::Cover | Kind::Deck);
             let k = if roof && p.edge { 0.95 } else { 1.0 } * if !roof && p.at.normalize_or_zero().dot(way) < -0.3 { 0.97 } else { 1.0 } * if self.open && !matches!(p.kind, Kind::Cover | Kind::Glass) { 0.96 } else { 1.0 };
             let over = v / (p.limit * k);
-            self.parts[n].strain += (over * over - 1.0).max(0.0) * 3.5 * dt + if fallen { 2.2 * dt } else { 0.0 };
+            // it takes a moment even in the worst wind: parts go one after another
+            let load = (over * over - 1.0).max(0.0) * 3.5;
+            self.parts[n].strain += load / (1.0 + load * 1.6) * dt + if fallen { 1.6 * dt } else { 0.0 };
             if self.parts[n].strain >= p.tough {
                 self.parts[n].gone = true;
                 self.open |= p.kind == Kind::Glass || p.kind == Kind::Wall;

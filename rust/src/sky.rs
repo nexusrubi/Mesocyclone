@@ -35,8 +35,8 @@ pub fn plugin(app: &mut App) {
     let var = |k: &str| std::env::var(k).ok().and_then(|v| v.parse().ok());
     let still = std::env::var("MESO_SHOT").is_ok();
     // a day lasts 40 minutes
-    app.insert_resource(Sky { hour: var("MESO_HOUR").unwrap_or(19.3), pace: var("MESO_PACE").unwrap_or(if still { 0.0 } else { 24.0 / 2400.0 }), dir: Vec3::Y, night: 0.0, nits: 9000.0, tint: Vec3::ONE, flash: 0.0, bolt: Vec3::Z, bolt_far: 3000.0, strikes: 0 })
-        .add_systems(Startup, setup).add_systems(PreUpdate, turn).add_systems(Update, lightning.run_if(resource_exists::<Weather>));
+    app.insert_resource(Sky { hour: var("MESO_HOUR").or(crate::shot::hour()).unwrap_or(19.3), pace: var("MESO_PACE").unwrap_or(if still { 0.0 } else { 24.0 / 2400.0 }), dir: Vec3::Y, night: 0.0, nits: 9000.0, tint: Vec3::ONE, flash: 0.0, bolt: Vec3::Z, bolt_far: 3000.0, strikes: 0 })
+        .add_systems(Startup, setup).add_systems(PreUpdate, turn).add_systems(Update, painted).add_systems(Update, lightning.run_if(resource_exists::<Weather>));
 }
 fn setup(mut commands: Commands, mut mats: ResMut<Assets<StandardMaterial>>, shot: Res<Shot>) {
     let hot = mats.add(StandardMaterial { base_color: Color::BLACK, emissive: LinearRgba::rgb(16.0, 19.0, 30.0), unlit: false, ..default() });
@@ -134,4 +134,35 @@ fn bolt(r: &mut Rng, foot: Vec3, eye: Vec3) -> Mesh {
     idx.extend(back);
     let n = pos.len();
     Mesh::new(bevy::mesh::PrimitiveTopology::TriangleList, bevy::asset::RenderAssetUsages::RENDER_WORLD).with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos).with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 1.0, 0.0]; n]).with_inserted_indices(bevy::mesh::Indices::U32(idx))
+}
+
+/// Browsers and phones that cannot gather light from the sky get a small painted one: bright at the horizon, blue above, warm ground below.
+fn painted(mut commands: Commands, device: Res<bevy::render::renderer::RenderDevice>, sky: Res<Sky>, mut images: ResMut<Assets<Image>>, cam: Single<(Entity, Option<&mut EnvironmentMapLight>), With<Camera3d>>, mut made: Local<bool>) {
+    if device.limits().max_storage_textures_per_shader_stage >= 6 && std::env::var("MESO_PAINT").is_err() { return; }
+    let (e, light) = cam.into_inner();
+    let (tint, intensity) = (sky.tint, sky.nits * 0.8);
+    if let Some(mut l) = light { if *made { l.intensity = intensity; return; } }
+    *made = true;
+    let mut cube = |size: u32, mips: u32, blur: f32| {
+        let mut data = Vec::new();
+        for face in 0..6 { for mip in 0..mips {
+            let n = (size >> mip).max(1);
+            // rougher surfaces see a softer sky
+            let soft = 0.12 + blur + 0.9 * mip as f32 / mips.max(2) as f32;
+            for y in 0..n { for x in 0..n {
+                let (u, v) = ((x as f32 + 0.5) / n as f32 * 2.0 - 1.0, 1.0 - (y as f32 + 0.5) / n as f32 * 2.0);
+                let up = match face { 2 => 1.0, 3 => -1.0, _ => v } / (1.0 + u * u + v * v).sqrt();
+                let sky = Vec3::new(0.95, 0.98, 1.0).lerp(Vec3::new(0.30, 0.46, 0.78), up.max(0.0).sqrt()) * tint;
+                let c = Vec3::new(0.20, 0.19, 0.14).lerp(sky, (0.5 + up / (2.0 * soft)).clamp(0.0, 1.0));
+                for c in [c.x, c.y, c.z, 1.0] { data.extend_from_slice(&half::f16::from_f32(c).to_le_bytes()); }
+            } }
+        } }
+        use bevy::render::render_resource::*;
+        let mut i = Image::new_uninit(Extent3d { width: size, height: size, depth_or_array_layers: 6 }, TextureDimension::D2, TextureFormat::Rgba16Float, bevy::asset::RenderAssetUsages::RENDER_WORLD);
+        i.texture_descriptor.mip_level_count = mips;
+        i.data = Some(data);
+        i.texture_view_descriptor = Some(TextureViewDescriptor { dimension: Some(TextureViewDimension::Cube), ..default() });
+        images.add(i)
+    };
+    commands.entity(e).remove::<bevy::light::AtmosphereEnvironmentMapLight>().insert(EnvironmentMapLight { diffuse_map: cube(8, 1, 0.9), specular_map: cube(32, 6, 0.0), intensity, ..default() });
 }

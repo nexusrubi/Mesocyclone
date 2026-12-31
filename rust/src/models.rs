@@ -5,13 +5,24 @@ use sim::{damage::{Class, Kind}, plan::Lot};
 use std::sync::LazyLock;
 
 pub struct Model { pub name: &'static str, pub lo: Vec3, pub hi: Vec3, pub looks: [Geo; 3] }
-static BIN: &[u8] = include_bytes!("../assets/town/models.bin");
-static SHEETS: &[u8] = include_bytes!("../assets/town/sheets.bin");
+#[cfg(not(target_arch = "wasm32"))]
+static FILES: (&[u8], &[u8]) = (include_bytes!("../assets/town/models.bin"), include_bytes!("../assets/town/sheets.bin"));
+// a page fetches these two on its own, with a progress bar
+#[cfg(target_arch = "wasm32")]
+static GIVEN: std::sync::OnceLock<(Vec<u8>, Vec<u8>)> = std::sync::OnceLock::new();
+#[cfg(target_arch = "wasm32")]
+pub fn give(models: Vec<u8>, sheets: Vec<u8>) { let _ = GIVEN.set((models, sheets)); }
+fn files() -> (&'static [u8], &'static [u8]) {
+    #[cfg(not(target_arch = "wasm32"))]
+    return FILES;
+    #[cfg(target_arch = "wasm32")]
+    return GIVEN.get().map(|f| (&f.0[..], &f.1[..])).expect("the page gives the files first");
+}
 pub static MODELS: LazyLock<Vec<Model>> = LazyLock::new(load);
 
 struct Reader(usize);
 impl Reader {
-    fn take(&mut self, n: usize) -> &'static [u8] { self.0 += n; &BIN[self.0 - n..self.0] }
+    fn take(&mut self, n: usize) -> &'static [u8] { self.0 += n; &files().0[self.0 - n..self.0] }
     fn int(&mut self) -> usize { u32::from_le_bytes(self.take(4).try_into().unwrap()) as usize }
     fn float(&mut self) -> f32 { f32::from_le_bytes(self.take(4).try_into().unwrap()) }
     fn place(&mut self) -> Vec3 { Vec3::new(self.float(), self.float(), self.float()) }
@@ -45,7 +56,8 @@ fn load() -> Vec<Model> {
 }
 /// Which sheets have holes in them.
 fn cut_out() -> Vec<bool> {
-    let int = |k: usize| u32::from_le_bytes(SHEETS[k..k + 4].try_into().unwrap()) as usize;
+    let sheets = files().1;
+    let int = |k: usize| u32::from_le_bytes(sheets[k..k + 4].try_into().unwrap()) as usize;
     let mut at = 4;
     (0..int(0)).map(|_| { let k = int(at); at += 12 + int(at + 4) + int(at + 8); k == 1 }).collect()
 }
@@ -79,6 +91,8 @@ pub fn choose(lot: Lot, (w, d): (f64, f64), r: impl Fn(f64) -> f64, used: impl F
         if cost < best.0 { best = (cost, i, Vec3::new(sx as f32, k as f32, sz as f32)); }
     }
     let flip = matches!(lot, Lot::House | Lot::Farmhouse | Lot::Garage) && r(90.0) < 0.5;
+    // a few sizes instead of endless ones, so buildings share their parts
+    best.2 = (best.2 * 12.0).round() / 12.0;
     (best.1, if flip { best.2 * Vec3::new(-1.0, 1.0, 1.0) } else { best.2 })
 }
 pub fn class(name: &str, r: f64) -> Class {
@@ -91,10 +105,20 @@ pub fn class(name: &str, r: f64) -> Class {
         _ => if r < 0.3 { Class::Weak } else if r < 0.8 { Class::Typical } else { Class::Strong },
     }
 }
+/// The same model at the same size is only cut up once, however many stand in town.
+pub fn shared(i: usize, scale: Vec3, class: Class) -> std::sync::Arc<Blueprint> {
+    type Key = (usize, IVec3, u8);
+    static CUT: LazyLock<std::sync::Mutex<HashMap<Key, std::sync::Arc<Blueprint>>>> = LazyLock::new(default);
+    let key = (i, (scale * 1000.0).round().as_ivec3(), class as u8);
+    let mut all = CUT.lock().unwrap();
+    // those no ruin uses any more make room
+    if all.len() > 60 { all.retain(|_, b| std::sync::Arc::strong_count(b) > 1); }
+    all.entry(key).or_insert_with(|| std::sync::Arc::new(blueprint(i, scale, class))).clone()
+}
 /// Cuts a model into roof sheets, wall panels, gables, windows and porches, with boards, plaster, rooms and a floor behind them.
 pub fn blueprint(i: usize, scale: Vec3, class: Class) -> Blueprint {
     let m = &MODELS[i];
-    let g = &m.looks[0];
+    let g = &m.looks[if crate::LIGHT { 1 } else { 0 }];
     let at = |k: u32| { let k = k as usize; Corner { p: Vec3::from_array(g.pos[k]) * scale, n: (Vec3::from_array(g.nor[k]) * scale.signum()).normalize_or(Vec3::Y), uv: Vec2::from_array(g.uv[k]) } };
     let tris: Vec<_> = g.idx.as_chunks::<3>().0.iter().map(|t| {
         let c = t.map(at);
@@ -169,23 +193,25 @@ pub fn blueprint(i: usize, scale: Vec3, class: Class) -> Blueprint {
 }
 
 /// Pixels along the side of a sheet.
-#[cfg(target_os = "android")]
-const N: u32 = 512;
-#[cfg(not(target_os = "android"))]
-const N: u32 = 1024;
+const N: u32 = if crate::LIGHT { 512 } else { 1024 };
 /// Every picture the buildings use, in one stacked texture. Alpha is roughness for the first six; then it is 0 where a sheet is cut out or a window is dark.
 pub fn sheets(packed: bool) -> Image {
-    let int = |k: usize| u32::from_le_bytes(SHEETS[k..k + 4].try_into().unwrap()) as usize;
+    let sheets = files().1;
+    let int = |k: usize| u32::from_le_bytes(sheets[k..k + 4].try_into().unwrap()) as usize;
     let mut at = 4;
-    let list: Vec<_> = (0..int(0)).map(|_| { let (a, b) = (int(at + 4), int(at + 8)); let s = at + 12; at = s + a + b; (&SHEETS[s..s + a], &SHEETS[s + a..s + a + b]) }).collect();
+    let list: Vec<_> = (0..int(0)).map(|_| { let (a, b) = (int(at + 4), int(at + 8)); let s = at + 12; at = s + a + b; (&sheets[s..s + a], &sheets[s + a..s + a + b]) }).collect();
     let one = |(a, b): &(&[u8], &[u8])| {
-        let open = |d: &[u8]| image::load_from_memory_with_format(d, image::ImageFormat::Jpeg).unwrap().resize_exact(N, N, image::imageops::FilterType::Triangle);
+        let open = |d: &[u8]| { let i = image::load_from_memory_with_format(d, image::ImageFormat::Jpeg).unwrap(); if i.width() == N && i.height() == N { i } else { i.resize_exact(N, N, image::imageops::FilterType::Triangle) } };
         let mut c = open(a).to_rgba8();
         if !b.is_empty() { for (p, q) in c.pixels_mut().zip(open(b).to_luma8().pixels()) { p.0[3] = q.0[0]; } }
         let mut out = vec![];
         crate::ground::mips(c.into_raw(), N as usize, true, &mut out);
         if packed { squeeze(&out) } else { out }
     };
+    #[cfg(target_arch = "wasm32")]
+    let done: Vec<Vec<u8>> = list.iter().map(one).collect();
+    #[cfg(not(target_arch = "wasm32"))]
+    let done = {
     let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
     let next = std::sync::atomic::AtomicUsize::new(0);
     let done = std::sync::Mutex::new(vec![vec![]; list.len()]);
@@ -195,9 +221,10 @@ pub fn sheets(packed: bool) -> Image {
         let d = one(&list[k]);
         done.lock().unwrap()[k] = d;
     }); });
+    done.into_inner().unwrap() };
     let format = if packed { TextureFormat::Bc3RgbaUnormSrgb } else { TextureFormat::Rgba8UnormSrgb };
     let mut im = Image::new_uninit(Extent3d { width: N, height: N, depth_or_array_layers: list.len() as u32 }, TextureDimension::D2, format, RenderAssetUsages::RENDER_WORLD);
-    im.data = Some(done.into_inner().unwrap().concat());
+    im.data = Some(done.concat());
     im.texture_descriptor.mip_level_count = N.ilog2() + 1;
     im.texture_view_descriptor = Some(TextureViewDescriptor { dimension: Some(TextureViewDimension::D2Array), ..default() });
     im.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor { address_mode_u: ImageAddressMode::Repeat, address_mode_v: ImageAddressMode::Repeat, mag_filter: ImageFilterMode::Linear, min_filter: ImageFilterMode::Linear, mipmap_filter: ImageFilterMode::Linear, anisotropy_clamp: 8, ..default() });

@@ -15,8 +15,12 @@ mod sky;
 mod sound;
 mod storm;
 mod town;
+#[cfg(target_arch = "wasm32")]
+mod web;
 mod wreck;
 
+/// Phones and browsers draw a lighter version of the same world.
+pub const LIGHT: bool = cfg!(any(target_os = "android", target_os = "ios", target_arch = "wasm32"));
 /// Where the camera is centred: the vehicle (or later the player on foot).
 #[derive(Resource, Default, Clone, Copy)]
 pub struct Focus(pub Vec3);
@@ -25,7 +29,7 @@ pub fn run() {
     let mut app = App::new();
     app.add_plugins(
         DefaultPlugins
-            .set(AssetPlugin { file_path: std::env::var("MESO_ASSETS").unwrap_or("assets".into()), ..default() })
+            .set(AssetPlugin { meta_check: bevy::asset::AssetMetaCheck::Never, file_path: std::env::var("MESO_ASSETS").unwrap_or("assets".into()), ..default() })
             .set(bevy::render::RenderPlugin { synchronous_pipeline_compilation: std::env::var("MESO_SHOT").is_ok(), ..default() })
             .set(WindowPlugin { primary_window: Some(shot::window()), ..default() }),
     );
@@ -42,5 +46,7 @@ pub fn run() {
     if !off.contains("grass") { app.add_plugins(grass::plugin); }
     if !off.contains("funnel") { app.add_plugins((funnel::plugin, gust::plugin)); }
     if !off.contains("town") { app.add_plugins((paving::plugin, town::plugin, wreck::plugin)); }
+    #[cfg(target_arch = "wasm32")]
+    app.add_plugins(web::plugin);
     app.run();
 }

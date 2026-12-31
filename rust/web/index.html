@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mesocyclone</title>
+<meta name="claude:search" content="Mesocyclone is a 3D tornado chasing game. The player picks an armored chase vehicle, drives through Kansas towns and farmland, locks the vehicle down with spikes and tries to survive tornadoes that tear buildings apart. It has day and night, headlights, a tornado finder, touch controls and keyboard controls. Similar to storm chasing simulators.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<style>
+:root{color-scheme:dark;--panel:rgba(14,17,19,.78);--line:rgba(255,255,255,.16);--ink:#f5f7f7;--soft:#b9c2c4;--hot:#ff5a1f}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%}
+body{margin:0;background:#0c0f10;color:var(--ink);font:700 16px/1.35 Arial,Helvetica,sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none;touch-action:none}
+button{font:inherit;color:inherit;border:0;cursor:pointer;touch-action:none}
+button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+#stage,#menu,#hud,#sorry{position:fixed;inset:0}
+#game{display:block;width:100%;height:100%;outline:none}
+#menu{overflow:auto;touch-action:pan-y;background:linear-gradient(180deg,rgba(8,11,12,.1) 20%,rgba(8,11,12,.92) 78%),url(poster.jpg) 58% 0/cover no-repeat;display:flex;flex-direction:column;justify-content:flex-end}
+.box{width:100%;max-width:980px;margin:0 auto;padding:22vh 18px 22px}
+h1{font-size:clamp(40px,9vw,76px);line-height:1;margin:0 0 6px;letter-spacing:-.02em;text-shadow:0 2px 24px rgba(0,0,0,.6)}
+.lead{margin:0 0 18px;font-weight:400;max-width:52ch}
+h2{font-size:16px;margin:16px 0 8px}
+.row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.pick{background:var(--panel);border:2px solid var(--line);border-radius:18px;padding:10px;min-height:52px;text-align:center}
+.pick img{display:block;width:100%;height:74px;object-fit:contain;margin-bottom:6px}
+.pick[aria-pressed=true]{border-color:var(--hot);background:rgba(255,90,31,.22)}
+.six{grid-template-columns:repeat(6,minmax(0,1fr))}
+#go{margin-top:18px;width:100%;min-height:60px;border-radius:20px;background:var(--hot);color:#160700;font-size:21px;position:relative;overflow:hidden}
+#go i{position:absolute;inset:0 auto 0 0;width:0;background:rgba(255,255,255,.35)}#go span{position:relative}
+.small{font-weight:400;font-size:14px;color:var(--soft);margin:12px 0 0}.small a{color:var(--ink)}
+#hud{pointer-events:none;padding:12px;display:none}
+#hud .p{position:absolute;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:10px 14px}
+#speed{left:12px;bottom:12px}#speed b{font-size:44px;line-height:1}
+#state{left:50%;top:12px;transform:translateX(-50%);text-align:center;min-width:150px}
+#state small,#find small,#speed small{display:block;font-weight:400;font-size:13px;color:var(--soft)}
+#bar{height:6px;border-radius:3px;background:rgba(255,255,255,.18);margin-top:6px;overflow:hidden}#bar i{display:block;height:100%;width:0;background:#5fd08a}
+#find{left:12px;top:12px;display:flex;gap:10px;align-items:center}#arrow{width:40px;height:40px;fill:var(--hot);stroke:none}
+#acts{position:absolute;right:12px;top:12px;display:grid;gap:8px;pointer-events:auto}
+#acts button,.pad button{background:var(--panel);border:1px solid var(--line);border-radius:18px;pointer-events:auto}
+#acts button{display:flex;align-items:center;gap:9px;min-height:46px;padding:0 14px;font-size:15px}
+#acts #deploy{background:var(--hot);color:#160700}
+.pad{position:absolute;bottom:14px;display:none;gap:12px}.pad button{width:78px;height:78px;border-radius:24px;display:grid;place-items:center}.pad svg{width:36px;height:36px}
+.pad button.on{background:rgba(255,255,255,.35)}#left{left:12px}#right{right:12px}
+.touch .pad{display:flex}.touch #speed{left:50%;transform:translateX(-50%)}
+#wait{position:fixed;inset:0;display:none;place-items:center;text-align:center;background:linear-gradient(rgba(8,11,12,.55),rgba(8,11,12,.85)),url(poster.jpg) 58% 0/cover;padding:24px}
+#sorry{display:none;place-items:center;background:#0c0f10;padding:24px;text-align:center;overflow:auto}#sorry div{max-width:56ch}#sorry p{font-weight:400}#sorry a{display:inline-block;margin-top:8px;background:var(--hot);color:#160700;padding:14px 22px;border-radius:18px;text-decoration:none}
+@media(max-width:640px){.six{grid-template-columns:repeat(3,minmax(0,1fr))}.pick{font-size:14px;padding:8px 3px}.pick img{height:46px}.box{padding-top:16vh}#acts button span{display:none}#acts button{width:48px;padding:0;justify-content:center}#state{top:82px;left:12px;transform:none;text-align:left}#speed{padding:6px 12px}#speed b{font-size:30px}}
+@media(max-height:480px){.pad button{width:66px;height:66px}#acts{grid-template-columns:repeat(3,auto)}#speed b{font-size:30px}#acts button span{display:none}#acts button{width:46px;padding:0;justify-content:center}.box{padding-top:8px}}
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="game" tabindex="0" aria-label="Game view"></canvas></div>
+<div id="hud">
+  <div class="p" id="find"><svg id="arrow" viewBox="0 0 40 40"><path d="M20 3 33 35 20 27 7 35Z"/></svg><div><b id="far">-</b><small id="phase">Looking for the storm</small></div></div>
+  <div class="p" id="state"><b id="now">Driving</b><small id="wind">Wind 0 mph</small><div id="bar"><i></i></div></div>
+  <div class="p" id="speed"><b id="mph">0</b> mph</div>
+  <div id="acts">
+    <button id="deploy" data-tap="deploy" aria-label="Deploy"><svg viewBox="0 0 24 24"><path d="M12 3v13M6 11l6 6 6-6M4 21h16"/></svg><span>Deploy</span></button>
+    <button data-tap="lights" aria-label="Headlights"><svg viewBox="0 0 24 24"><path d="M10 6a6 6 0 0 0 0 12zM14 8h7M14 12h7M14 16h7"/></svg><span>Lights</span></button>
+    <button data-tap="hour" aria-label="Skip an hour"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg><span id="clock">Time</span></button>
+    <button data-tap="storm" aria-label="New tornado"><svg viewBox="0 0 24 24"><path d="M3 4h18M5 9h13M8 14h8M11 19h3"/></svg><span>New tornado</span></button>
+    <button data-tap="repair" aria-label="Repair"><svg viewBox="0 0 24 24"><path d="M14.5 6.5a4 4 0 0 0-5 5L3 18l3 3 6.500-6.500a4 4 0 0 0 5-5l-3 3-3-3z"/></svg><span>Repair</span></button>
+    <button id="swap" aria-label="Change vehicle"><svg viewBox="0 0 24 24"><path d="M3 15v-3l3-5h11l3 5v3zM7 18v-3M17 18v-3M3 12h17"/></svg><span>Vehicle</span></button>
+  </div>
+  <div class="pad" id="left"><button data-k="l" aria-label="Steer left"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><button data-k="r" aria-label="Steer right"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button></div>
+  <div class="pad" id="right"><button data-k="b" aria-label="Brake and reverse"><svg viewBox="0 0 24 24"><path d="M5 9l7 7 7-7"/></svg></button><button data-k="g" aria-label="Gas"><svg viewBox="0 0 24 24"><path d="M5 15l7-7 7 7"/></svg></button></div>
+</div>
+<div id="wait"><div><h1>Building Pratt, Kansas</h1><p class="lead" style="margin:auto" id="waitText">Raising the town and the storm. The first start takes the longest.</p></div></div>
+<main id="menu"><div class="box">
+  <h1>Mesocyclone</h1>
+  <p class="lead">Chase tornadoes through real Kansas towns. Get close, stop, deploy, and hope your spikes hold.</p>
+  <h2>Vehicle</h2><div class="row" id="cars"></div>
+  <h2>Tornado</h2><div class="row six" id="kinds"></div>
+  <h2>Time of day</h2><div class="row" id="hours"></div>
+  <button id="go"><i></i><span>Start chasing</span></button>
+  <p class="small">Keys: WASD or arrows to drive, Space hand brake, E deploy, H lights, T skip an hour, R repair. The first start downloads about DOWNLOAD_MB MB, so use Wi-Fi.<br><a href="classic.html">Play the older, lighter version</a> · <a href="credits.html">Credits</a></p>
+</div></main>
+<div id="sorry"><div><h1 id="sorryTitle">This browser can't run it</h1><p id="sorryText"></p><a href="classic.html">Play the older version</a></div></div>
+<script type="module">
+const $ = i => document.getElementById(i);
+const pick = { car: 'd3', kind: '', hour: 17.5 };
+const lists = {
+  cars: ['car', [['d1', 'Dominator 1'], ['d2', 'Dominator 2'], ['d3', 'Dominator 3'], ['tiv2', 'TIV 2']]],
+  kinds: ['kind', [['', 'Surprise'], ['rope', 'Rope'], ['cone', 'Cone'], ['vee', 'V-shape'], ['stove', 'Stovepipe'], ['wedge', 'Wedge']]],
+  hours: ['hour', [[9, 'Morning'], [13, 'Midday'], [17.5, 'Evening'], [22, 'Night']]],
+};
+let game = null, running = false;
+for (const [id, [key, items]] of Object.entries(lists)) {
+  for (const [value, name] of items) {
+    const b = document.createElement('button');
+    b.className = 'pick'; b.textContent = name; b.setAttribute('aria-pressed', pick[key] === value);
+    if (key === 'car') { const im = new Image(); im.src = `img/${value}.webp`; im.alt = ''; b.prepend(im); }
+    b.onclick = () => { pick[key] = value; for (const o of $(id).children) o.setAttribute('aria-pressed', o === b); };
+    $(id).append(b);
+  }
+}
+function sorry(title, text) { $('sorryTitle').textContent = title; $('sorryText').textContent = text; $('sorry').style.display = 'grid'; $('wait').style.display = $('hud').style.display = $('menu').style.display = 'none'; }
+// a sharp screen draws four times the pixels: keep it at a size a phone can manage
+const ratio = Math.min(devicePixelRatio, matchMedia('(pointer:coarse)').matches ? 1.25 : 1.5);
+Object.defineProperty(window, 'devicePixelRatio', { get: () => ratio });
+if (window.ResizeObserverEntry) delete ResizeObserverEntry.prototype.devicePixelContentBoxSize;
+
+const SIZES = { 'pkg/game1.wasm': WASM_A, 'pkg/game2.wasm': WASM_B, 'models.bin': MODELS_SIZE, 'sheets.bin': SHEETS_SIZE };
+let got = 0; const total = Object.values(SIZES).reduce((a, b) => a + b);
+async function load(name) {
+  const r = await fetch(name); if (!r.ok) throw new Error(`${name} did not load (${r.status})`);
+  const parts = [], read = r.body.getReader(); let n = 0;
+  for (;;) { const { done, value } = await read.read(); if (done) break; parts.push(value); n += value.length; got += value.length; const k = Math.min(got / total, 1); $('go').firstChild.style.width = k * 100 + '%'; $('go').lastChild.textContent = `Loading ${Math.floor(k * 100)}%`; }
+  const all = new Uint8Array(n); let at = 0; for (const p of parts) { all.set(p, at); at += p.length; } return all;
+}
+async function start() {
+  if (running) { game.tap('car:' + pick.car); back(); return; }
+  $('go').disabled = true;
+  try {
+    const adapter = navigator.gpu && await navigator.gpu.requestAdapter().catch(() => null);
+    if (!adapter) return sorry("This browser can't run it", 'The new version needs WebGPU. Use a current Chrome, Edge or Safari: on iPhone that means iOS 26 or later. You can still play the older version.');
+    const [a, b, models, sheets] = await Promise.all(Object.keys(SIZES).map(load));
+    const wasm = new Uint8Array(a.length + b.length); wasm.set(a); wasm.set(b, a.length);
+    game = await import('./pkg/game.js');
+    await game.default({ module_or_path: wasm });
+    $('menu').style.display = 'none'; $('wait').style.display = 'grid';
+    await new Promise(r => setTimeout(r, 60));
+    game.give(models, sheets);
+    running = true;
+    // the engine leaves its start function by throwing; that one is expected
+    try { game.play(pick.car, pick.kind, pick.hour); } catch (e) { if (!/exceptions for control flow/.test(String(e))) throw e; }
+    gauges();
+  } catch (e) { console.error(e); sorry('The game stopped', String(e.message || e).slice(0, 300)); }
+}
+addEventListener('error', e => { if (running && /unreachable|memory|panicked/i.test(e.message)) sorry('The game stopped', 'Your device may have run out of memory. Reload the page to try again, or play the older version.'); });
+function back() { $('menu').style.display = 'none'; $('hud').style.display = 'block'; $('game').focus(); }
+$('go').onclick = start;
+$('swap').onclick = () => { $('go').disabled = false; $('go').firstChild.style.width = 0; $('go').lastChild.textContent = 'Drive this one'; $('menu').style.display = 'flex'; };
+for (const b of document.querySelectorAll('[data-tap]')) b.onclick = () => { game.tap(b.dataset.tap); $('game').focus(); };
+// touch pedals
+if (matchMedia('(pointer:coarse)').matches) document.documentElement.classList.add('touch');
+const held = {};
+const push = () => game && running && game.pad(held.g ? 1 : 0, held.b ? 1 : 0, (held.l ? 1 : 0) - (held.r ? 1 : 0), false);
+for (const b of document.querySelectorAll('[data-k]')) {
+  const set = v => e => { e.preventDefault(); if (v) b.setPointerCapture(e.pointerId); held[b.dataset.k] = v; b.classList.toggle('on', v); push(); };
+  b.onpointerdown = set(true); b.onpointerup = b.onpointercancel = set(false);
+}
+document.oncontextmenu = e => e.preventDefault();
+let shown = false;
+function gauges() {
+  const s = game.gauges();
+  if (s) {
+    const g = JSON.parse(s);
+    if (!shown) { shown = true; $('wait').style.display = 'none'; back(); }
+    $('mph').textContent = g.mph; $('wind').textContent = `Wind ${g.wind} mph`;
+    $('now').textContent = g.stage ? g.stage : g.state;
+    $('bar').firstChild.style.width = Math.min(g.strain, 1) * 100 + '%'; $('bar').firstChild.style.background = g.strain > .8 ? '#ff4433' : g.strain > .5 ? '#ffb020' : '#5fd08a';
+    $('arrow').style.transform = `rotate(${g.bearing}deg)`;
+    $('far').textContent = g.far > 1600 ? (g.far / 1609).toFixed(1) + ' mi' : Math.round(g.far * 1.0936 / 10) * 10 + ' yd';
+    $('phase').textContent = g.down ? `${g.kind}, ${g.ef}` : g.phase;
+    $('deploy').lastElementChild.textContent = g.want ? 'Pack up' : 'Deploy';
+    const h = Math.floor(g.hour), m = Math.floor(g.hour % 1 * 60); $('clock').textContent = `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
+  }
+  setTimeout(gauges, 100);
+}
+</script>
+</body>
+</html>

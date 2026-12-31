@@ -1,0 +1,8 @@
+// lighter copies of the cars for browsers: spare attributes dropped, fewer triangles, same names and materials
+import { NodeIO } from '@gltf-transform/core'; import { ALL_EXTENSIONS } from '@gltf-transform/extensions'; import { prune, dedup, weld, simplify, join } from '@gltf-transform/functions'; import { MeshoptSimplifier } from 'meshoptimizer'; import fs from 'fs';
+await MeshoptSimplifier.ready; const io = new NodeIO().registerExtensions(ALL_EXTENSIONS); const [, , src, dst, ratio, error] = process.argv;
+const d = await io.read(src); const count = () => d.getRoot().listMeshes().flatMap(m => m.listPrimitives()).reduce((n, p) => n + p.getAttribute('POSITION').getCount(), 0); const a = count();
+for (const m of d.getRoot().listMeshes()) for (const p of m.listPrimitives()) { const mat = p.getMaterial(); const infos = mat ? [mat.getBaseColorTextureInfo(), mat.getNormalTextureInfo(), mat.getOcclusionTextureInfo(), mat.getEmissiveTextureInfo(), mat.getMetallicRoughnessTextureInfo()].filter(Boolean) : [];
+  const used = new Set(infos.map(i => i.getTexCoord())); for (const s of p.listSemantics()) { const t = /^TEXCOORD_(\d)$/.exec(s); if (t && (+t[1] > 1 || !used.has(+t[1])) && !(+t[1] === 0 && used.size) || s === 'TANGENT' && !mat?.getNormalTexture()) p.setAttribute(s, null); } }
+await d.transform(weld(), simplify({ simplifier: MeshoptSimplifier, ratio: +ratio, error: +error, lockBorder: false }), dedup(), prune({ keepAttributes: true, keepLeaves: true }));
+await io.write(dst, d); console.log(src.split('/').pop(), a, '->', count(), (fs.statSync(src).size / 1e6).toFixed(1), '->', (fs.statSync(dst).size / 1e6).toFixed(1), 'MB');

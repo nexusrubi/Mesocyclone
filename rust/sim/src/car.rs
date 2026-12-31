@@ -133,6 +133,9 @@ impl Car {
             out: Readout { rpm: 800.0, ..Default::default() }, force: DVec3::ZERO, torque: DVec3::ZERO,
         }
     }
+    pub fn state_name(&self) -> &'static str {
+        match self.out.state { State::Driving => "Driving", State::Deploying => "Deploying", State::PackingUp => "Packing up", State::LockedDown => "Locked down", State::Sliding => "Sliding", State::SpikesTorn => "Spikes snapped", State::Airborne => "Airborne", State::RolledOver => "Rolled over" }
+    }
     pub fn fwd(&self) -> DVec3 { self.q * DVec3::Z }
     pub fn up(&self) -> DVec3 { self.q * DVec3::Y }
     pub fn speed(&self) -> f64 { self.vel.dot(self.fwd()) }

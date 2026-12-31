@@ -12,9 +12,16 @@ name = "mesocyclone"
 path = "src/main.rs"
 
 [dependencies]
+half = "2"
 bevy = { version = "0.20.1", features = ["jpeg", "webp", "mp3"] }
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
 sim = { path = "sim" }
+
+# the browser version draws with WebGPU
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+bevy = { version = "0.20.1", features = ["webgpu"] }
+wasm-bindgen = "0.2"
+js-sys = "0.3"
 
 [profile.dev]
 opt-level = 1
@@ -26,6 +33,31 @@ debug = false
 lto = "thin"
 codegen-units = 4
 strip = true
+
+[profile.web]
+inherits = "release"
+opt-level = "s"
+lto = "off"
+codegen-units = 16
+strip = "debuginfo"
+[profile.web.package.mesocyclone]
+opt-level = 3
+[profile.web.package.sim]
+opt-level = 3
+[profile.web.package.glam]
+opt-level = 3
+[profile.web.package.image]
+opt-level = 3
+[profile.web.package.zune-jpeg]
+opt-level = 3
+[profile.web.package.bevy_ecs]
+opt-level = 3
+[profile.web.package.bevy_transform]
+opt-level = 3
+[profile.web.package.lewton]
+opt-level = 3
+[profile.web.package.rodio]
+opt-level = 3
 
 [workspace]
 members = ["sim"]

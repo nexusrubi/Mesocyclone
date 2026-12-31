@@ -21,10 +21,7 @@ pub struct Flying { body: Body, down: f32, born: f64 }
 struct Splinters(Vec<Handle<Mesh>>);
 #[derive(Resource)]
 pub struct Wreckage { rng: Rng, due: f64, pub time: f64, count: usize }
-#[cfg(target_os = "android")]
-const MOST: usize = 700;
-#[cfg(not(target_os = "android"))]
-const MOST: usize = 4200;
+const MOST: usize = if crate::LIGHT { 900 } else { 4200 };
 
 pub fn plugin(app: &mut App) {
     app.insert_resource(Wreckage { rng: Rng::new(5), due: 0.0, time: 0.0, count: 0 }).add_systems(Startup, setup).add_systems(Update, (run, show, whirl).chain().run_if(resource_exists::<Weather>));
@@ -57,14 +54,17 @@ fn run(mut commands: Commands, time: Res<Time>, shot: Res<Shot>, mut w: ResMut<W
         if state.due >= 1.0 / 15.0 {
             let dt = std::mem::take(&mut state.due);
             let reach = w.storm.shape.core * 4.5 + 150.0;
+            // cutting up a building takes a moment: only a few new ones at a time
+            let mut fresh_ruins = if ahead > 0.0 { usize::MAX } else if crate::LIGHT { 1 } else { 6 };
             for cell in town.cells.values_mut() {
                 for h in &mut cell.homes {
                     let at = h.at.translation.as_dvec3();
                     if (at.x - w.storm.x).hypot(at.z - w.storm.z) > reach { continue; }
                     let v = wind_at(&w, at.x, at.z, now) * MPH;
                     if v.length() < 62.0 { continue; }
+                    if h.ruin.is_none() { if fresh_ruins == 0 { continue; } fresh_ruins -= 1; }
                     let r = h.ruin.get_or_insert_with(|| {
-                        let plan = crate::models::blueprint(h.model, h.scale, h.class);
+                        let plan = crate::models::shared(h.model, h.scale, h.class);
                         let items: Vec<_> = plan.pieces.iter().map(|p| (p.kind, p.at.as_dvec3())).collect();
                         let frame = Frame::new(plan.class, (h.seed * 1000.0) as u64, &items);
                         Ruin { plan, frame, shown: None, dirty: false }
@@ -179,7 +179,7 @@ fn whirl(mut commands: Commands, time: Res<Time>, inside: Option<Res<Inside>>, w
     if bits.is_empty() {
         if k < 0.02 { return; }
         let r = rng.get_or_insert_with(|| Rng::new(77));
-        for i in 0..if cfg!(target_os = "android") { 90 } else { 420 } {
+        for i in 0..if crate::LIGHT { 140 } else { 420 } {
             let mut u = || r.unit() as f32;
             let off = (Vec3::new(u(), u(), u()) - 0.5) * 2.0 * ROOM;
             commands.spawn((Whirl { off, spin: Vec3::new(u() - 0.5, u() - 0.5, u() - 0.5) * 16.0, seed: u() }, Mesh3d(splinters.0[i % splinters.0.len()].clone()), MeshTag::new(DEAD), MeshMaterial3d(skin.0.clone()), Transform::from_scale(Vec3::splat(0.7 + 1.5 * u())), Visibility::Hidden));

@@ -31,11 +31,10 @@ struct Trees([[(Handle<Mesh>, Handle<StandardMaterial>); 4]; 4]);
 #[derive(Clone, Copy)]
 pub struct Solid { pub x: f64, pub z: f64, pub hx: f64, pub hz: f64, pub turn: f64 }
 /// Once the wind has hurt a building it is drawn on its own, from the parts still standing.
-pub struct Ruin { pub plan: Blueprint, pub frame: Frame, pub shown: Option<Entity>, pub dirty: bool }
+pub struct Ruin { pub plan: std::sync::Arc<Blueprint>, pub frame: Frame, pub shown: Option<Entity>, pub dirty: bool }
 /// `tag` holds the paint (first byte) and which windows are lit (second).
 pub struct Home { pub model: usize, pub scale: Vec3, pub class: Class, pub tag: u32, pub at: Transform, pub seed: f64, pub chunk: usize, pub ruin: Option<Ruin>, pub looks: Vec<Entity> }
 impl Home {
-    pub fn blueprint(&self) -> Blueprint { models::blueprint(self.model, self.scale, self.class) }
     pub fn solid(&self) -> Solid { let (t, s) = (self.at.translation, (MODELS[self.model].hi - MODELS[self.model].lo) * self.scale.abs()); Solid { x: t.x as f64, z: t.z as f64, hx: s.x as f64 * 0.47, hz: s.z as f64 * 0.47, turn: self.at.rotation.to_euler(EulerRot::YXZ).0 as f64 } }
 }
 /// A tree or car. It only becomes a real object while the player is near; far away it is part of its block's mesh.
@@ -73,10 +72,7 @@ fn skins(mut commands: Commands, photos: Res<Photos>, device: Res<RenderDevice>,
 /// One of the few real lights that follow the player from lamp to lamp.
 #[derive(Component)]
 struct Street;
-#[cfg(target_os = "android")]
-const LIGHTS: usize = 6;
-#[cfg(not(target_os = "android"))]
-const LIGHTS: usize = 18;
+const LIGHTS: usize = if crate::LIGHT { 6 } else { 18 };
 /// Windows and street lamps light up at dusk.
 #[allow(clippy::too_many_arguments)]
 fn lamps(mut commands: Commands, sky: Res<Sky>, skin: Res<Skin>, paving: Option<Res<Paving>>, town: Res<Town>, focus: Res<Focus>, cam: Single<&Transform, (With<Camera3d>, Without<Street>)>, mut mats: ResMut<Assets<SkinMat>>, mut plain: ResMut<Assets<StandardMaterial>>, mut lights: Query<(Entity, &mut SpotLight, &mut Transform), With<Street>>) {
@@ -167,7 +163,7 @@ fn make(commands: &mut Commands, paving: &Paving, skin: &Skin, looks: &Looks, me
                 things.push(Thing { tree: true, at: at.with_scale(Vec3::new(size, size * (0.9 + 0.25 * r(4.0) as f32), size)), kind, limit: 88.0 + 55.0 * r(5.0), chunk: q(s.z) * across + q(s.x), entity: None });
             }
             Prop::Car => {
-                let kind = if r(6.0) < 0.05 { CARS.len() + (r(7.0) * 2.0) as usize } else { (r(8.0) * CARS.len() as f64) as usize };
+                let kind = if !crate::LIGHT && r(6.0) < 0.05 { CARS.len() + (r(7.0) * 2.0) as usize } else { (r(8.0) * CARS.len() as f64) as usize };
                 let up = plan::pave(x, z).1 as f32;
                 things.push(Thing { tree: false, at: at.with_translation(Vec3::new(x as f32, ground + up, z as f32)), kind, limit: 96.0 + 40.0 * r(9.0), chunk: q(s.z) * across + q(s.x), entity: None });
             }
@@ -211,10 +207,7 @@ fn detail(n: usize) -> VisibilityRange {
     VisibilityRange { start_margin: a..a, end_margin: b..b, use_aabb: false }
 }
 /// Full detail within this many metres.
-#[cfg(target_os = "android")]
-const NEAR: f32 = 170.0;
-#[cfg(not(target_os = "android"))]
-const NEAR: f32 = 260.0;
+const NEAR: f32 = if crate::LIGHT { 170.0 } else { 260.0 };
 fn spawn(commands: &mut Commands, server: &AssetServer, trees: &Trees, t: &Thing) -> Entity {
     if t.tree {
         let mut e = commands.spawn((t.at, Visibility::default(), Upright::new(t.limit)));

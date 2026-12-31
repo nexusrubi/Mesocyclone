@@ -9,18 +9,18 @@ use bevy::{
 pub fn plugin(app: &mut App) {
     app.insert_resource(ClearColor(Color::BLACK))
         .insert_resource(GlobalAmbientLight::NONE)
-        .insert_resource(DirectionalLightShadowMap { size: 4096 })
+        .insert_resource(DirectionalLightShadowMap { size: if crate::LIGHT { 2048 } else { 4096 } })
         .add_systems(Startup, setup);
 }
 fn setup(mut commands: Commands, mut media: ResMut<Assets<ScatteringMedium>>) {
     if !std::env::var("MESO_OFF").unwrap_or_default().contains("sky") { commands.spawn(Atmosphere::earth(media.add(ScatteringMedium::earth(256, 256)))); }
     commands.spawn((
-        DirectionalLight { shadow_maps_enabled: true, contact_shadows_enabled: true, illuminance: lux::RAW_SUNLIGHT, ..default() },
+        DirectionalLight { shadow_maps_enabled: true, contact_shadows_enabled: !crate::LIGHT, illuminance: lux::RAW_SUNLIGHT, ..default() },
         // the clock in sky.rs moves it
         Transform::default(),
         crate::sky::Sunlight,
         SunDisk::EARTH,
-        CascadeShadowConfigBuilder { num_cascades: std::env::var("MESO_SHADE").ok().and_then(|v| v.parse().ok()).unwrap_or(4), first_cascade_far_bound: 12.0, maximum_distance: 260.0, ..default() }.build(),
+        CascadeShadowConfigBuilder { num_cascades: std::env::var("MESO_SHADE").ok().and_then(|v| v.parse().ok()).unwrap_or(if crate::LIGHT { 2 } else { 4 }), first_cascade_far_bound: 12.0, maximum_distance: if crate::LIGHT { 140.0 } else { 260.0 }, ..default() }.build(),
     ));
     let off = std::env::var("MESO_OFF").unwrap_or_default();
     let mut cam = commands.spawn((
@@ -36,5 +36,5 @@ fn setup(mut commands: Commands, mut media: ResMut<Assets<ScatteringMedium>>) {
     if !off.contains("sky") { cam.insert((AtmosphereSettings::default(), AtmosphereEnvironmentMapLight { intensity: 0.75, ..default() })); }
     if !off.contains("bloom") { cam.insert(Bloom { intensity: 0.12, ..Bloom::NATURAL }); }
     if !off.contains("taa") { cam.insert(TemporalAntiAliasing::default()); }
-    if !off.contains("ssao") { cam.insert((ScreenSpaceAmbientOcclusion::default(), ContactShadows::default())); }
+    if !crate::LIGHT && !off.contains("ssao") { cam.insert((ScreenSpaceAmbientOcclusion::default(), ContactShadows::default())); }
 }

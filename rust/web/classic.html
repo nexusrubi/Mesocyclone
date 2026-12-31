@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mesocyclone (older version)</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<link rel="stylesheet" href="./game/ui.css">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+</head>
+<body class="garage">
+<canvas id="view"></canvas>
+
+<main id="garage">
+  <div class="side">
+    <h1>Mesocyclone</h1>
+    <div class="car"><h2 id="car"></h2><p id="how"></p><dl id="stats"></dl></div>
+    <div class="set"><h3>Storm</h3><div class="pick" id="storms" role="radiogroup" aria-label="Storm"></div><h3>Tornado</h3><div class="pick" id="types" role="radiogroup" aria-label="Tornado"></div><p id="typenote"></p></div>
+    <div class="go"><button id="go" class="main">Start chase</button><button class="gfx"></button></div>
+  </div>
+  <div id="cars" class="pick" role="radiogroup" aria-label="Vehicle"></div>
+</main>
+
+<section id="hud" aria-label="Instruments">
+  <div id="wind"><b id="mph">0</b><span>mph wind</span><i><em id="windbar"></em><u id="limit"></u></i><small id="peak"></small></div>
+  <div id="top"><canvas id="compass" width="640" height="76"></canvas><p id="stage"><b id="phase"></b><span id="life"></span></p></div>
+  <div id="radar"><canvas id="scope" width="440" height="440"></canvas><div id="modes"><button data-m="ref" aria-pressed="true">Rain</button><button data-m="vel" aria-pressed="false">Velocity</button></div><p><b id="dist">0.0</b> mi <span id="eta"></span></p></div>
+  <p id="msg" role="status"></p>
+  <canvas id="dial" width="400" height="400" aria-label="Speed"></canvas>
+  <button id="deploy"><span id="dlabel">Deploy</span><span id="steps"></span><span id="step"></span></button>
+  <div id="corner"><button id="camb">Camera</button><button id="pauseb">Pause</button></div>
+  <div id="touch"><div class="steer"><button data-k="left" aria-label="Steer left">◀</button><button data-k="right" aria-label="Steer right">▶</button></div><div class="pedals"><button data-k="brake">Brake</button><button data-k="gas">Gas</button></div></div>
+</section>
+
+<section id="card" hidden><h2 id="ctitle"></h2><p id="ctext"></p><dl id="cstats"></dl><div class="btns"><button id="again" class="main"></button><button id="leave">Back to garage</button><button class="gfx"></button></div></section>
+<p id="loading">Loading</p>
+<script type="module" src="./game/main.js"></script>
+</body>
+</html>

@@ -5,26 +5,44 @@ use sim::{car::{Car, Input}, vehicles::{by_id, Part}};
 
 const DT: f64 = 1.0 / 120.0;
 #[derive(Component)]
-pub struct Drive { pub car: Car, left: f64 }
+pub struct Drive { pub car: Car, left: f64, /** Gas, brake, steering and hand brake from a touch screen. */ pub pad: [f64; 4] }
+/// The vehicle the player wants to drive.
+#[derive(Resource)]
+pub struct Garage(pub String);
+/// Lamps and shine are on.
+#[derive(Component)]
+struct Finished;
 /// Moving parts found inside the model once it has loaded.
 #[derive(Component, Default)]
 struct Rig { ready: bool, wheels: Vec<(Entity, Transform, usize)>, flaps: Vec<(Entity, Vec3, Part, Vec3, f64)>, spikes: Vec<(Entity, Vec3, usize)>, blades: Option<(Entity, Quat)> }
 
-pub fn plugin(app: &mut App) { app.init_resource::<Switch>().add_systems(Startup, setup).add_systems(Update, (finish, lamps).chain()).add_systems(Update, (keys, simulate, rig, pose, camera).chain()); }
+pub fn plugin(app: &mut App) { app.init_resource::<Switch>().add_systems(Startup, setup).add_systems(Update, swap.before(simulate).run_if(resource_exists::<Garage>)).add_systems(Update, (finish, lamps).chain()).add_systems(Update, (keys, simulate, rig, pose, camera).chain()); }
 
 fn setup(mut commands: Commands, server: Res<AssetServer>, shot: Res<Shot>) {
     let spec = by_id(&shot.car).unwrap_or(&sim::vehicles::VEHICLES[2]);
     let mut car = Car::new(spec, -1.85, std::env::var("MESO_START").ok().and_then(|v| v.parse().ok()).unwrap_or(-62.0), 0.0);
     // test pictures can start with the vehicle locked down
     if std::env::var("MESO_DEPLOY").is_ok() { for _ in 0..240 { car.step(DT); } let _ = car.toggle_deploy(); for _ in 0..2640 { car.step(DT); } }
-    commands.spawn((Drive { car, left: 0.0 }, Rig::default(), WorldAssetRoot(server.load(GltfAssetLabel::Scene(0).from_asset(format!("cars/{}.glb", spec.id)))), Transform::default()));
+    commands.insert_resource(Garage(spec.id.into()));
+    roll_out(&mut commands, &server, car);
+}
+fn roll_out(commands: &mut Commands, server: &AssetServer, car: Car) {
+    let spec = car.spec;
+    commands.spawn((Drive { car, left: 0.0, pad: [0.0; 4] }, Rig::default(), WorldAssetRoot(server.load(GltfAssetLabel::Scene(0).from_asset(format!("cars/{}.glb", spec.id)))), Transform::default()));
+}
+/// Changes vehicle on the spot.
+fn swap(mut commands: Commands, server: Res<AssetServer>, garage: Res<Garage>, cars: Query<(Entity, &Drive)>) {
+    let (Ok((e, d)), Some(spec)) = (cars.single(), by_id(&garage.0)) else { return };
+    if d.car.spec.id == spec.id { return; }
+    let f = d.car.fwd();
+    commands.entity(e).despawn();
+    roll_out(&mut commands, &server, Car::new(spec, d.car.pos.x, d.car.pos.z, f.x.atan2(f.z)));
 }
 /// Finish for the player's vehicle: a little more shine on the paint, and lamps that really glow. Two headlights light the road.
-fn finish(mut commands: Commands, mut done: Local<bool>, cars: Query<(Entity, &Rig, &Drive)>, kids: Query<&Children>, mats: Query<&MeshMaterial3d<StandardMaterial>>, mut all: ResMut<Assets<StandardMaterial>>, mut meshes: ResMut<Assets<Mesh>>) {
-    if *done { return; }
+fn finish(mut commands: Commands, cars: Query<(Entity, &Rig, &Drive), Without<Finished>>, kids: Query<&Children>, mats: Query<&MeshMaterial3d<StandardMaterial>>, mut all: ResMut<Assets<StandardMaterial>>, mut meshes: ResMut<Assets<Mesh>>) {
     for (root, rig, d) in &cars {
         if !rig.ready { continue; }
-        *done = true;
+        commands.entity(root).insert(Finished);
         let ids: bevy::platform::collections::HashSet<_> = kids.iter_descendants(root).filter_map(|e| mats.get(e).ok().map(|m| m.0.id())).collect();
         for id in ids {
             let Some(mut m) = all.get_mut(id) else { continue };
@@ -65,6 +83,7 @@ struct Tails(Handle<StandardMaterial>);
 /// Headlight switch: automatic, on or off.
 #[derive(Resource, Default, Clone, Copy, PartialEq)]
 pub enum Switch { #[default] Auto, On, Off }
+impl Switch { pub fn next(self) -> Self { match self { Switch::Auto => Switch::On, Switch::On => Switch::Off, Switch::Off => Switch::Auto } } }
 /// A long cone, bright at the lamp and fading out.
 fn cone() -> Mesh {
     let (mut pos, mut col, mut idx) = (vec![], vec![], vec![]);
@@ -78,7 +97,7 @@ fn cone() -> Mesh {
 }
 #[allow(clippy::type_complexity)]
 fn lamps(sky: Res<Sky>, keys: Res<ButtonInput<KeyCode>>, mut switch: ResMut<Switch>, tails: Option<Res<Tails>>, cars: Query<&Drive>, mut mats: ResMut<Assets<StandardMaterial>>, mut lamps: Query<(&Lamp, Option<&mut SpotLight>, Option<&mut PointLight>, &mut Visibility)>) {
-    if keys.just_pressed(KeyCode::KeyH) { *switch = match *switch { Switch::Auto => Switch::On, Switch::On => Switch::Off, Switch::Off => Switch::Auto }; }
+    if keys.just_pressed(KeyCode::KeyH) { *switch = switch.next(); }
     let on = match *switch { Switch::Auto => sky.night > 0.05, Switch::On => true, Switch::Off => false } as u8 as f32;
     let brake = cars.iter().any(|d| d.car.input.brake > 0.05 || d.car.input.hand) as u8 as f32;
     for (l, head, tail, mut seen) in &mut lamps {
@@ -96,6 +115,11 @@ fn keys(keys: Res<ButtonInput<KeyCode>>, shot: Res<Shot>, mut cars: Query<&mut D
         // the brake key turns into reverse once stopped
         let back = down && v < 0.8;
         d.car.input = Input { gas: if back { -0.7 } else { axis(up, false) }, brake: axis(down && !back, false), steer: axis(on(KeyCode::KeyA, KeyCode::ArrowLeft), on(KeyCode::KeyD, KeyCode::ArrowRight)), hand: keys.pressed(KeyCode::Space) };
+        let ([gas, brake, steer, hand], mut i) = (d.pad, d.car.input);
+        if brake > 0.0 && v < 0.8 { i.gas = -0.7 * brake; } else { i.gas = if gas > 0.0 { gas } else { i.gas }; i.brake = i.brake.max(brake); }
+        i.steer = (i.steer + steer).clamp(-1.0, 1.0);
+        i.hand |= hand > 0.5;
+        d.car.input = i;
         if let Some(g) = shot.gas { d.car.input = Input { gas: g, steer: ((d.car.pos.x + 1.85) * -0.05 - d.car.fwd().x * 0.8).clamp(-0.3, 0.3), ..d.car.input }; }
         if keys.just_pressed(KeyCode::KeyR) { d.car.repair(); }
         if keys.just_pressed(KeyCode::KeyE) { let _ = d.car.toggle_deploy(); }
