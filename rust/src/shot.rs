@@ -53,8 +53,10 @@ pub fn plugin(app: &mut App) {
 fn loaded(server: &AssetServer, roots: &Query<&WorldAssetRoot>, ready: &Option<Res<crate::ground::GroundReady>>, town: &Option<Res<crate::town::Town>>) -> bool {
     ready.is_some() && !town.as_ref().is_some_and(|t| t.is_empty()) && roots.iter().all(|r| server.is_loaded_with_dependencies(&r.0))
 }
-fn film(mut commands: Commands, mut shot: ResMut<Shot>, server: Res<AssetServer>, roots: Query<&WorldAssetRoot>, ready: Option<Res<crate::ground::GroundReady>>, town: Option<Res<crate::town::Town>>, mut film: ResMut<Film>, mut warm: Local<u32>) {
-    if *warm < shot.frames { if loaded(&server, &roots, &ready, &town) { *warm += 1; film.began = Instant::now(); } return; }
+fn film(mut commands: Commands, mut shot: ResMut<Shot>, server: Res<AssetServer>, roots: Query<&WorldAssetRoot>, ready: Option<Res<crate::ground::GroundReady>>, town: Option<Res<crate::town::Town>>, mut film: ResMut<Film>, mut clock: ResMut<Time<Virtual>>, mut warm: Local<u32>) {
+    // nothing happens until everything has loaded and the camera rolls
+    if *warm < shot.frames { clock.pause(); if loaded(&server, &roots, &ready, &town) { *warm += 1; film.began = Instant::now(); } return; }
+    clock.unpause();
     if film.sent < film.total {
         commands.spawn((Screenshot::primary_window(), Frame(film.sent)));
         film.sent += 1;
