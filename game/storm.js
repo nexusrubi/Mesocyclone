@@ -110,12 +110,17 @@ export class Storm {
     this.scene = new T.WebGLRenderTarget(4, 4, { ...o, samples: 4, depthTexture: new T.DepthTexture(4, 4, T.UnsignedIntType) }); this.puffs = new T.WebGLRenderTarget(4, 4, o); this.puffScale = 1;
     this.sky = [0, 1, 2].map(() => { const t = new T.WebGLRenderTarget(4, 4, { ...o, wrapS: T.RepeatWrapping, depthBuffer: false }); t.from = new T.Vector3(); t.at = new T.Vector3(); return t; }); this.show = [0, 1]; this.tile = 0; this.tiles = [6, 4]; this.fresh = true;
     U.tDepth.value = this.scene.depthTexture;
-    this.f = { a: { value: this.scene.texture }, p: { value: this.puffs.texture }, s0: { value: null }, s1: { value: null }, o0: { value: new T.Vector3() }, o1: { value: new T.Vector3() }, fade: { value: 1 }, iP: U.iP, iV: U.iV, cam: U.cam, C: U.C, fl: U.fl, flash: U.flash, N, dust: { value: 0 }, expo: { value: 1 }, time: U.time, black: { value: 0 } };
-    this.final = mk(`precision highp float;precision highp sampler3D;in vec2 vUv;out vec4 o;uniform sampler2D a,p,s0,s1;uniform sampler3D N;uniform mat4 iP,iV;uniform vec3 cam,C,o0,o1;uniform vec2 fl;uniform float fade,flash,dust,expo,time,black;
+    this.f = { a: { value: this.scene.texture }, p: { value: this.puffs.texture }, s0: { value: null }, s1: { value: null }, o0: { value: new T.Vector3() }, o1: { value: new T.Vector3() }, fade: { value: 1 }, iP: U.iP, iV: U.iV, cam: U.cam, C: U.C, fl: U.fl, flash: U.flash, N, dust: { value: 0 }, expo: { value: 1 }, time: U.time, black: { value: 0 }, ao: { value: 0 }, dt: { value: this.scene.depthTexture }, P: { value: new T.Matrix4() }, sun: U.sun };
+    this.final = mk(`precision highp float;precision highp sampler3D;in vec2 vUv;out vec4 o;uniform sampler2D a,p,s0,s1;uniform sampler3D N;uniform mat4 iP,iV;uniform vec3 cam,C,o0,o1;uniform vec2 fl;uniform float fade,flash,dust,expo,time,black,ao;uniform sampler2D dt;uniform mat4 P;uniform vec3 sun;
+vec3 vpos(vec2 u){vec4 h=iP*vec4(vec3(u,texture(dt,u).r)*2.-1.,1.);return h.xyz/h.w;}
+// darkens corners and the ground under things, the way soft sky light does
+float occ(vec2 u){float z=texture(dt,u).r;if(z>.99999)return 1.;vec3 p=vpos(u);float dist=-p.z;if(dist>140.)return 1.;vec2 px=1./vec2(textureSize(dt,0));vec3 l=vpos(u-vec2(px.x,0.)),r=vpos(u+vec2(px.x,0.)),d=vpos(u-vec2(0.,px.y)),t=vpos(u+vec2(0.,px.y));vec3 dx=abs(r.z-p.z)<abs(p.z-l.z)?r-p:p-l,dy=abs(t.z-p.z)<abs(p.z-d.z)?t-p:p-d;vec3 n=normalize(cross(dx,dy));float a=fract(52.9829*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))))*6.283,s=0.;const float K=12.;
+ for(float i=0.;i<K;i++){float w=(i+.5)/K,rad=mix(.12,1.7,w*w)*(1.+dist*.03);vec2 o=vec2(cos(a+i*2.4),sin(a+i*2.4))*rad*vec2(P[0][0],P[1][1])*.5/dist;vec3 q=vpos(u+clamp(o,-.2,.2))-p;float m=length(q);s+=max(dot(q,n)/max(m,.001)-.14,0.)*smoothstep(rad*2.4,rad*.6,m);}
+ return mix(clamp(1.-s/K*2.3,.18,1.),1.,smoothstep(80.,140.,dist));}
 ${DIR}
 vec4 soft(sampler2D m,vec2 u){vec2 e=.8/vec2(textureSize(m,0));return .25*(texture(m,u+e*vec2(1.,.4))+texture(m,u+e*vec2(-.4,1.))+texture(m,u+e*vec2(-1.,-.4))+texture(m,u+e*vec2(.4,-1.)));}
 vec3 aces(vec3 x){return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);}
-void main(){vec4 s=texture(a,vUv);vec3 sky=vec3(0.);
+void main(){vec4 s=texture(a,vUv);vec3 sky=vec3(0.);if(ao>.5&&s.a>.5)s.rgb*=mix(vec3(occ(vUv)),vec3(1.),.10*s.rgb);
  if(s.a<.999){vec4 h=iP*vec4(vUv*2.-1.,1.,1.);vec3 rd=normalize((iV*vec4(normalize(h.xyz/h.w),0.)).xyz);float t=clamp((440.-cam.y)/max(rd.y,.012),500.,9000.);
   // shift the lookup for how far you and the storm moved since it was painted, and add fine billows the panorama is too coarse to hold
   vec3 wp=rd*t+cam-C;float det=texture(N,wp*.0061).g-.5,de2=texture(N,wp*.017+.3).g-.5;
@@ -129,17 +134,22 @@ void main(){vec4 s=texture(a,vUv);vec3 sky=vec3(0.);
   size(w, h) { this.scene.setSize(w, h); this.puffs.setSize(Math.max(2, Math.round(w * this.puffScale)), Math.max(2, Math.round(h * this.puffScale))); }
   setType(t) { this.u.shape.value.set(t.rg, t.rt, t.pw, t.bend); this.u.look.value.set(t.turb, t.deb[0], t.deb[1], 0); }
   setStorm(k) { this.u.kind.value.set(...k.kind); this.u.rainp.value.set(...k.rain); }
+  // light and reflections for the whole world, taken from the sky as it looks right now
+  light(pmrem) {
+    if (!this.envS) { this.envU = { s0: { value: null }, sun: { value: SUN } }; this.envS = new T.Scene(); this.envS.add(new T.Mesh(new T.SphereGeometry(10, 48, 24), new T.ShaderMaterial({ side: T.BackSide, uniforms: this.envU, vertexShader: 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: `varying vec3 d;uniform sampler2D s0;uniform vec3 sun;${DIR}void main(){vec3 v=normalize(d);vec3 up=texture2D(s0,panoUv(normalize(vec3(v.x,max(v.y,.02),v.z)))).rgb;vec3 g=vec3(.085,.090,.045)*(texture2D(s0,vec2(.5,.8)).rgb+texture2D(s0,vec2(.1,.6)).rgb+.25);gl_FragColor=vec4(mix(g,up,smoothstep(-.03,.02,v.y)),1.);}` }))); }
+    this.envU.s0.value = this.sky[this.show[1]].texture; const r = this.r, ac = r.autoClear; r.autoClear = true; const old = this.env; this.env = pmrem.fromScene(this.envS, 0, .1, 100); r.autoClear = ac; r.setRenderTarget(null); old?.dispose(); return this.env.texture;
+  }
   repaint() { this.fresh = true; this.tile = 0; }            // start over, for a jump to a different storm
   paint(n = 1) {                                             // paints n tiles of the hidden sky, then swaps it in
     const r = this.r, [tx, ty] = this.tiles, B = this.b, U = this.u;
     for (let i = 0; i < n; i++) {
       const id = [0, 1, 2].find(k => !this.show.includes(k)), t = this.sky[id]; if (!this.tile) { for (const k of this.live) { const v = U[k].value; if (v.clone) B[k].value.copy(v); else B[k].value = v; } t.from.copy(U.cam.value); t.at.copy(U.C.value); }
       const x = this.tile % tx, y = this.tile / tx | 0, W = Math.ceil(t.width / tx), H = Math.ceil(t.height / ty); t.scissorTest = true; t.scissor.set(x * W, y * H, W, H); r.setRenderTarget(t); r.render(this.pass, this.cam0);
-      if (++this.tile >= tx * ty) { this.tile = 0; this.show = this.fresh ? [id, id] : [this.show[1], id]; this.fresh = false; }
+      if (++this.tile >= tx * ty) { this.tile = 0; this.show = this.fresh ? [id, id] : [this.show[1], id]; this.fresh = false; this.swapped = true; }
     }
   }
   render(scene, cam, time) {
-    const U = this.u, r = this.r, F = this.f; U.time.value = time; cam.updateMatrixWorld(); U.iP.value.copy(cam.projectionMatrixInverse); U.iV.value.copy(cam.matrixWorld); U.cam.value.setFromMatrixPosition(cam.matrixWorld); const ac = r.autoClear; r.autoClear = false;
+    const U = this.u, r = this.r, F = this.f; U.time.value = time; cam.updateMatrixWorld(); U.iP.value.copy(cam.projectionMatrixInverse); F.P.value.copy(cam.projectionMatrix); U.iV.value.copy(cam.matrixWorld); U.cam.value.setFromMatrixPosition(cam.matrixWorld); const ac = r.autoClear; r.autoClear = false;
     this.paint(this.fresh ? 2 : 1); const [a, b] = this.show.map(i => this.sky[i]), rel = (t, o) => o.copy(U.cam.value).sub(t.from).sub(U.C.value).add(t.at); F.s0.value = a.texture; F.s1.value = b.texture; rel(a, F.o0.value); rel(b, F.o1.value); F.fade.value = T.MathUtils.smoothstep(this.tile / (this.tiles[0] * this.tiles[1]), 0, 1);
     r.setRenderTarget(this.scene); r.setClearColor(0, 0); r.clear(); r.render(scene, cam); r.setRenderTarget(this.puffs); r.setClearColor(0, 1); r.clear(); this.funnel.render(r, cam, U.C.value, this.puffs.width, this.puffs.height, this.cam0); r.setRenderTarget(null); r.render(this.final, this.cam0); r.autoClear = ac;
   }

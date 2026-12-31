@@ -1,0 +1,31 @@
+[package]
+name = "mesocyclone"
+version = "0.2.0"
+edition = "2024"
+
+[lib]
+name = "mesocyclone"
+crate-type = ["lib", "cdylib", "staticlib"]
+
+[[bin]]
+name = "mesocyclone"
+path = "src/main.rs"
+
+[dependencies]
+bevy = { version = "0.20.1", features = ["jpeg", "webp", "mp3"] }
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+sim = { path = "sim" }
+
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+[profile.dev.package."*"]
+opt-level = 3
+debug = false
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = true
+
+[workspace]
+members = ["sim"]

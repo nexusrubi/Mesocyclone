@@ -8,7 +8,7 @@ export const VEHICLES = {
     mass: 3630 /* sourced */, hp: 320, top: 49, comZ: .1,
     wheels: four(.76, .4, 1.78, -1.58), radius: .4,
     hull: { x: 1.1, z: 2.85, bottom: .09, top: 2.05 }, lift: .13, dropTo: -.35,
-    area: [11.5, 13, 4.3], cd: [.72, .5], stages: [['lower', 'Hydraulics down', 3.5]],
+    area: [11.5, 13, 4.3], cd: [.72, .5], stages: [['lower', 'Hydraulics down', 7]],
     spikes: [], sealedLift: 0,
   },
   d2: {
@@ -17,7 +17,7 @@ export const VEHICLES = {
     mass: 4100, hp: 352, top: 51, comZ: 0,
     wheels: four(.92, .47, 1.61, -1.66), radius: .47,
     hull: { x: 1.2, z: 2.85, bottom: .13, top: 2.05 }, lift: .1, dropTo: -.4,
-    area: [11.5, 13.5, 4.5], cd: [.7, .45], stages: [['lower', 'Hydraulics down', 3], ['spikes', 'Ground spikes', 1.5]],
+    area: [11.5, 13.5, 4.5], cd: [.7, .45], stages: [['lower', 'Hydraulics down', 6], ['spikes', 'Ground spikes', 4]],
     spikes: [[.95, .2, 2.2], [-.95, .2, 2.2], [.95, .2, -2.3], [-.95, .2, -2.3]].map(p => ({ p, dir: [0, -1, 0], len: .33 })),
     depth: .12 /* sourced: 4-5 in */, hold: 8000, soft: .65, sealedLift: -.02,
   },
@@ -27,7 +27,7 @@ export const VEHICLES = {
     mass: 4990 /* sourced: 11,000 lb */, hp: 400, top: 47, comZ: .1,
     wheels: four(.84, .43, 1.97, -1.79), radius: .43,
     hull: { x: 1.38, z: 3.15, bottom: .1, top: 2.15 }, lift: .14, dropTo: -.4,
-    area: [13.2, 16, 5.3], cd: [.7, .5], stages: [['lower', 'Air bags dump', 2.5], ['spikes', 'Ground spikes', 1.5]],
+    area: [13.2, 16, 5.3], cd: [.7, .5], stages: [['lower', 'Air bags dump', 5.5], ['spikes', 'Ground spikes', 4.5]],
     spikes: [[1.05, .2, 2.7], [-1.05, .2, 2.7], [1.05, .2, -2.6], [-1.05, .2, -2.6]].map(p => ({ p, dir: [0, -1, 0], len: .4 })),
     depth: .2, hold: 12500, soft: .75, sealedLift: -.03,
   },
@@ -38,7 +38,7 @@ export const VEHICLES = {
     wheels: [[.9, .47, 2], [-.9, .47, 2], [-1.04, .47, -1.44], [-.73, .47, -1.44], [-1.04, .47, -2.46], [-.73, .47, -2.46], [1.04, .47, -1.44], [.73, .47, -1.44], [1.04, .47, -2.46], [.73, .47, -2.46]], radius: .47,
     hull: { x: 1.2, z: 3.2, bottom: .3, top: 2.3 }, lift: .02, dropTo: -.13, skirt: .45, slide: .325,
     // order from the player's notes: air bags, both side flaps, front flap, one side spike, the other, rear pair
-    area: [14, 16, 5.6], cd: [.85, .65], stages: [['lower', 'Air bags', 1.8], ['sides', 'Side flaps', 1.3], ['front', 'Front flap', 1.3], ['spikes1', 'Left spike', .9], ['spikes2', 'Right spike', .9], ['spikes3', 'Rear spikes', 1]],
+    area: [14, 16, 5.6], cd: [.85, .65], stages: [['lower', 'Air bags', 4], ['sides', 'Side flaps', 3.5], ['front', 'Front flap', 3], ['spikes1', 'Left spike', 2.7], ['spikes2', 'Right spike', 2.7], ['spikes3', 'Rear spikes', 3]],
     parts: { Left_flap: ['sides', [.133, -.325, 0], 1], Right_flap: ['sides', [-.133, -.325, 0], -1], Front_flap: ['front', [0, -.325, .1235]] },
     spikes: [[1, 1], [-1, 1], [1, 0], [-1, 0]].map(([x, front]) => front
       ? { p: [x * 1.38, .61, 1.692], dir: [x * .41, -.910, .06], len: 1.5, r: .034, stage: x > 0 ? 'spikes1' : 'spikes2', node: x > 0 ? 'Left_spike' : 'Right_spike' }
@@ -51,7 +51,7 @@ export const VEHICLES = {
     mass: 2700, hp: 390, top: 54, comZ: .15,
     wheels: four(.84, .4, 1.85, -1.75), radius: .4,
     hull: { x: .95, z: 2.8, bottom: .38, top: 1.9 }, lift: 0, dropTo: 0,
-    area: [9.5, 10.5, 3.6], cd: [.95, .6], stages: [['record', 'Instruments recording', 1.5]],
+    area: [9.5, 10.5, 3.6], cd: [.95, .6], stages: [['record', 'Instruments recording', 4]],
     spikes: [], sealedLift: .55,
   },
 };

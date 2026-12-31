@@ -3,36 +3,50 @@
 <head>
 <meta charset="utf-8">
 <title>Mesocyclone</title>
-<meta name="claude:search" content="Tornado chasing game. Pick an armored interceptor, watch a supercell form and start rotating on radar, get in front of the tornado, deploy and survive. Drives through farmland and small towns.">
+<meta name="claude:search" content="Tornado chasing game. Pick an armored interceptor, dress your bean, watch a supercell form and start rotating on radar, get in front of the tornado, deploy and survive. Drives through farmland and small towns.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <link rel="stylesheet" href="./game/ui.css">
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+<script type="importmap">{"imports":{"three":"./lib/three.js","three/addons/":"./lib/addons/"}}</script>
 </head>
-<body class="garage">
+<body class="menu">
 <canvas id="view"></canvas>
+
+<main id="menu">
+  <h1><img src="./img/logo.webp" alt="Mesocyclone" width="1139" height="676"></h1>
+  <nav><button id="mplay" class="big" data-i="play"><span>Start chase</span></button><button id="mgarage" data-i="car"><span>Garage</span></button><button id="mbean" data-i="bean"><span>Your bean</span></button><button id="mset" data-i="gear"><span>Settings</span></button><button id="mhow" data-i="help"><span>How to play</span></button><button id="mcred" data-i="heart"><span>Credits</span></button></nav>
+  <p id="mbest" data-i="trophy"><span></span></p>
+</main>
+
+<section id="bean" class="sheet" aria-label="Your bean">
+  <h2>Your bean</h2><h3 data-i="shirt">Shirt</h3><div class="pick" id="shirts" role="radiogroup" aria-label="Shirt"></div><h3 data-i="hat">Hat</h3><div class="pick" id="hats" role="radiogroup" aria-label="Hat"></div><h3 data-i="drop">Color</h3><div class="pick" id="skins" role="radiogroup" aria-label="Color"></div>
+  <div class="go"><button class="main back" data-i="check"><span>Done</span></button></div>
+</section>
 
 <main id="garage">
   <div class="side">
-    <h1>Mesocyclone</h1>
+    <button class="back" aria-label="Back to main menu"><i data-i="back"></i><span>Main menu</span></button>
     <div class="car"><h2 id="car"></h2><p id="how"></p><dl id="stats"></dl></div>
-    <div class="set"><h3>Storm</h3><div class="pick" id="storms" role="radiogroup" aria-label="Storm"></div><h3>Tornado</h3><div class="pick" id="types" role="radiogroup" aria-label="Tornado"></div><p id="typenote"></p></div>
-    <div class="go"><button id="go" class="main">Start chase</button><button class="gfx"></button></div>
+    <div class="set"><h3 data-i="cloud">Storm</h3><div class="pick" id="storms" role="radiogroup" aria-label="Storm"></div><h3 data-i="storm">Tornado</h3><div class="pick" id="types" role="radiogroup" aria-label="Tornado"></div><p id="typenote"></p></div>
+    <div class="go"><button id="go" class="main" data-i="play"><span>Start chase</span></button></div>
   </div>
   <div id="cars" class="pick" role="radiogroup" aria-label="Vehicle"></div>
 </main>
 
 <section id="hud" aria-label="Instruments">
-  <div id="wind"><b id="mph">0</b><span>mph wind</span><i><em id="windbar"></em><u id="limit"></u></i><small id="peak"></small></div>
+  <div id="wind"><p data-i="wind"><b id="mph">0</b><span>mph</span></p><i><em id="windbar"></em><u id="limit"></u></i><small id="peak"></small></div>
   <div id="top"><canvas id="compass" width="640" height="76"></canvas><p id="stage"><b id="phase"></b><span id="life"></span></p></div>
-  <div id="radar"><canvas id="scope" width="440" height="440"></canvas><div id="modes"><button data-m="ref" aria-pressed="true">Rain</button><button data-m="vel" aria-pressed="false">Velocity</button></div><p><b id="dist">0.0</b> mi <span id="eta"></span></p></div>
+  <div id="radar"><canvas id="scope" width="440" height="440"></canvas><div id="modes"><button data-m="ref" aria-pressed="true" data-i="rain">Rain</button><button data-m="vel" aria-pressed="false" data-i="spin">Velocity</button></div><p><b id="dist">0.0</b> mi <span id="eta"></span></p></div>
   <p id="msg" role="status"></p>
   <canvas id="dial" width="400" height="400" aria-label="Speed"></canvas>
-  <button id="deploy"><span id="dlabel">Deploy</span><span id="steps"></span><span id="step"></span></button>
-  <div id="corner"><button id="camb">Camera</button><button id="pauseb">Pause</button></div>
-  <div id="touch"><div class="steer"><button data-k="left" aria-label="Steer left">◀</button><button data-k="right" aria-label="Steer right">▶</button></div><div class="pedals"><button data-k="brake">Brake</button><button data-k="gas">Gas</button></div></div>
+  <button id="deploy"><span class="dl" data-i="anchor"><span id="dlabel">Deploy</span></span><span id="steps"></span><span id="step"></span></button>
+  <button id="use"></button>
+  <div id="corner"><button id="camb" data-i="camera" aria-label="Camera" title="Camera (C)"></button><button id="pauseb" data-i="pause" aria-label="Pause" title="Pause (Esc)"></button></div>
+  <div id="touch"><div class="steer"><button data-k="left" aria-label="Steer left" data-i="left"></button><button data-k="right" aria-label="Steer right" data-i="right"></button></div><div class="pedals"><button data-k="brake" data-i="brake">Brake</button><button data-k="gas" data-i="gas">Gas</button></div></div>
+  <div id="feet"><div id="stick" aria-label="Walk"><i></i></div><button id="jump" data-i="jump">Jump</button></div>
 </section>
 
-<section id="card" hidden><h2 id="ctitle"></h2><p id="ctext"></p><dl id="cstats"></dl><div class="btns"><button id="again" class="main"></button><button id="leave">Back to garage</button><button class="gfx"></button></div></section>
+<section id="card" hidden><h2 id="ctitle"></h2><p id="ctext"></p><dl id="cstats"></dl><div class="btns"><button id="again" class="main"></button><button id="leave" data-i="home"><span>Main menu</span></button></div></section>
+<section id="panel" hidden><h2 id="ptitle"></h2><div id="pbody"></div><div class="btns"><button id="pclose" class="main" data-i="check"><span>Done</span></button></div></section>
 <p id="loading">Loading</p>
 <script type="module" src="./game/main.js"></script>
 </body>
