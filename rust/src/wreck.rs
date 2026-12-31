@@ -1,5 +1,5 @@
 //! Real destruction: the wind tears buildings apart piece by piece, and what comes off flies, tumbles and lies where it lands.
-use crate::{build::{Geo, Skin as Paint, WOOD}, shot::Shot, storm::Weather, town::{Ruin, Skin, Town}};
+use crate::{build::{Geo, Skin as Paint, WOOD}, funnel::Inside, shot::Shot, sound::{Noise, What}, storm::Weather, town::{Ruin, Skin, Town}};
 use bevy::{mesh::MeshTag, prelude::*};
 use sim::{damage::{Body, Frame, Kind}, glam::{DQuat, DVec3}, storm::Rng, terrain::height};
 
@@ -27,7 +27,7 @@ const MOST: usize = 700;
 const MOST: usize = 4200;
 
 pub fn plugin(app: &mut App) {
-    app.insert_resource(Wreckage { rng: Rng::new(5), due: 0.0, time: 0.0, count: 0 }).add_systems(Startup, setup).add_systems(Update, (run, show).chain().run_if(resource_exists::<Weather>));
+    app.insert_resource(Wreckage { rng: Rng::new(5), due: 0.0, time: 0.0, count: 0 }).add_systems(Startup, setup).add_systems(Update, (run, show, whirl).chain().run_if(resource_exists::<Weather>));
 }
 fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>) {
     // broken boards, studs and torn sheets
@@ -36,13 +36,9 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>) {
 }
 fn wind_at(w: &Weather, x: f64, z: f64, time: f64) -> DVec3 { w.storm.wind(x, z, time) }
 /// Rising air inside the tornado, m/s.
-fn lift(w: &Weather, p: DVec3) -> f64 {
-    let s = &w.storm;
-    let r = (p.x - s.x).hypot(p.z - s.z) / s.shape.core.max(1.0);
-    s.power * s.shape.wind / MPH * 0.42 * (-(r - 0.7).powi(2) * 1.4).exp() * (1.0 - p.y / 260.0).max(0.0)
-}
+fn lift(w: &Weather, p: DVec3) -> f64 { w.storm.updraft(p.x, p.y, p.z) }
 #[allow(clippy::too_many_arguments)]
-fn run(mut commands: Commands, time: Res<Time>, shot: Res<Shot>, mut w: ResMut<Weather>, mut town: ResMut<Town>, mut state: ResMut<Wreckage>, skin: Option<Res<Skin>>, splinters: Res<Splinters>, mut meshes: ResMut<Assets<Mesh>>,
+fn run(mut commands: Commands, time: Res<Time>, shot: Res<Shot>, mut w: ResMut<Weather>, mut town: ResMut<Town>, mut state: ResMut<Wreckage>, skin: Option<Res<Skin>>, splinters: Res<Splinters>, mut noise: MessageWriter<Noise>, mut meshes: ResMut<Assets<Mesh>>,
     mut flying: Query<(Entity, &mut Flying, &mut Transform), Without<Upright>>, mut upright: Query<(&mut Upright, &mut Transform)>, loose: Query<(Entity, &Loose, &Transform), (Without<Flying>, Without<Upright>)>, mut done: Local<bool>) {
     let Some(skin) = skin else { return };
     if town.is_empty() { return; }
@@ -79,6 +75,8 @@ fn run(mut commands: Commands, time: Res<Time>, shot: Res<Shot>, mut w: ResMut<W
                         let p = &r.plan.pieces[n];
                         let pos = (h.at.transform_point(p.at)).as_dvec3();
                         let heavy = match p.kind { Kind::Cover => 11.0, Kind::Glass => 14.0, Kind::Chimney => 260.0, Kind::Deck | Kind::Gable | Kind::Porch => 21.0, _ if r.plan.class == sim::damage::Class::Masonry => 95.0, _ => 32.0 };
+                        let what = match p.kind { Kind::Glass => What::Glass, Kind::Cover if r.plan.class == sim::damage::Class::Masonry => What::Metal, Kind::Cover => What::Board, Kind::Deck | Kind::Gable | Kind::Porch => if state.rng.unit() < 0.3 { What::Metal } else { What::Break }, _ => What::Break };
+                        if ahead == 0.0 { noise.write(Noise { what, at: Some(pos.as_vec3()), loud: if what == What::Board { 0.6 } else { 1.0 } }); }
                         let push = v / MPH;
                         // glass shatters where it is
                         if p.kind != Kind::Glass {
@@ -114,6 +112,7 @@ fn run(mut commands: Commands, time: Res<Time>, shot: Res<Shot>, mut w: ResMut<W
                     if v.length() * MPH < u.limit { continue; }
                     u.axis = Vec3::Y.cross(v.as_vec3().normalize_or(Vec3::X)).normalize_or(Vec3::X);
                     u.stood = t.rotation;
+                    if ahead == 0.0 { noise.write(Noise { what: What::Branch, at: Some(t.translation), loud: 1.0 }); }
                 }
                 u.fall = (u.fall + dt * (0.25 + u.fall * 1.9)).min(1.0);
                 t.rotation = Quat::from_axis_angle(u.axis, (u.fall * u.fall) as f32 * 1.50) * u.stood;
@@ -123,6 +122,7 @@ fn run(mut commands: Commands, time: Res<Time>, shot: Res<Shot>, mut w: ResMut<W
                 if (at.x - w.storm.x).hypot(at.z - w.storm.z) > reach || fresh.iter().any(|f| f.3 == Some(e)) { continue; }
                 let v = wind_at(&w, at.x, at.z, now);
                 if v.length() * MPH < l.limit { continue; }
+                if ahead == 0.0 { noise.write(Noise { what: What::Alarm, at: Some(t.translation), loud: 0.7 }); noise.write(Noise { what: What::Metal, at: Some(t.translation), loud: 0.8 }); }
                 let half = DVec3::new(0.95, 0.75, 2.35);
                 let seed = state.rng.unit();
                 let body = Body { pos: at + DVec3::Y * 0.75, vel: v * 0.05 + DVec3::Y * 1.5, q: t.rotation.as_dquat(), om: v.cross(DVec3::Y) * -0.03, half, sail: 7.4 / 1700.0 * 2.2, still: 0.0, seed, mass: 1700.0 };
@@ -168,5 +168,36 @@ fn show(mut commands: Commands, mut town: ResMut<Town>, skin: Option<Res<Skin>>,
                 None => { r.shown = Some(commands.spawn((mesh, MeshMaterial3d(skin.0.clone()), h.at, MeshTag::new(h.tag | DEAD))).id()); for e in h.looks.drain(..) { commands.entity(e).despawn(); } }
             }
         }
+    }
+}
+/// Boards, sheets and studs racing past when you are inside the tornado. They wrap around the camera, so there are always some.
+#[derive(Component)]
+struct Whirl { off: Vec3, spin: Vec3, seed: f32 }
+const ROOM: Vec3 = Vec3::new(42.0, 17.0, 42.0);
+fn whirl(mut commands: Commands, time: Res<Time>, inside: Option<Res<Inside>>, w: Res<Weather>, skin: Option<Res<Skin>>, splinters: Res<Splinters>, cam: Single<&Transform, (With<Camera3d>, Without<Whirl>)>, mut bits: Query<(&mut Whirl, &mut Transform, &mut Visibility)>, mut rng: Local<Option<Rng>>) {
+    let (Some(skin), k) = (skin, inside.map_or(0.0, |i| i.0)) else { return };
+    if bits.is_empty() {
+        if k < 0.02 { return; }
+        let r = rng.get_or_insert_with(|| Rng::new(77));
+        for i in 0..if cfg!(target_os = "android") { 90 } else { 420 } {
+            let mut u = || r.unit() as f32;
+            let off = (Vec3::new(u(), u(), u()) - 0.5) * 2.0 * ROOM;
+            commands.spawn((Whirl { off, spin: Vec3::new(u() - 0.5, u() - 0.5, u() - 0.5) * 16.0, seed: u() }, Mesh3d(splinters.0[i % splinters.0.len()].clone()), MeshTag::new(DEAD), MeshMaterial3d(skin.0.clone()), Transform::from_scale(Vec3::splat(0.7 + 1.5 * u())), Visibility::Hidden));
+        }
+        return;
+    }
+    let (eye, dt) = (cam.translation, time.delta_secs());
+    let v = w.storm.wind(eye.x as f64, eye.z as f64, time.elapsed_secs_f64()).as_vec3();
+    for (mut b, mut t, mut seen) in &mut bits {
+        // deep inside, the wind hides everything
+        if b.seed > k || k > 0.95 { if *seen != Visibility::Hidden { *seen = Visibility::Hidden; } continue; }
+        *seen = Visibility::Inherited;
+        let to = b.off + (v * (0.45 + 0.4 * b.seed) + Vec3::Y * (3.0 + 5.0 * (b.seed * 40.0).sin())) * dt;
+        b.off = (to + ROOM).rem_euclid(ROOM * 2.0) - ROOM;
+        t.translation = eye + b.off;
+        // nothing goes through the camera or under the ground
+        if b.off.length() < 3.0 { t.translation += b.off.normalize_or(Vec3::Y) * 3.0; }
+        t.translation.y = t.translation.y.max(height(t.translation.x as f64, t.translation.z as f64) as f32 + 0.15);
+        t.rotation = Quat::from_scaled_axis(b.spin * dt) * t.rotation;
     }
 }

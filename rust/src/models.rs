@@ -113,6 +113,7 @@ pub fn blueprint(i: usize, scale: Vec3, class: Class) -> Blueprint {
     let step = (size.x * size.z / 60.0).sqrt().clamp(2.3, 4.2);
     let cell = Vec3::new(step, 2.7, step);
     let mut parts: HashMap<(u8, IVec3), (Geo, Geo)> = HashMap::default();
+    let heart = (m.hi + m.lo) * scale / 2.0;
     let mut put = |kind: Kind, poly: &[Corner], n: Vec3, col: [f32; 4]| {
         let mid = poly.iter().map(|c| c.p).sum::<Vec3>() / poly.len() as f32;
         let mut key = (mid / cell).floor().as_ivec3();
@@ -123,7 +124,9 @@ pub fn blueprint(i: usize, scale: Vec3, class: Class) -> Blueprint {
         let back = |by: f32| poly.iter().map(|c| c.p - n * by).collect::<Vec<_>>();
         let side = if n.y.abs() > 0.9 { Vec3::X } else { Vec3::Y.cross(n).normalize() };
         if kind == Kind::Cover && n.y > 0.3 { let g = &mut parts.entry((Kind::Deck as u8, key)).or_default().1; g.face(&back(0.10), n, side, PLY); }
-        if matches!(kind, Kind::Wall | Kind::Gable) { let g = &mut parts.entry((kind as u8, key)).or_default().1; g.face(&back(0.13), -n, side, if class == Class::Barn { (WOOD, [0.8, 0.7, 0.55]) } else { DRYWALL }); }
+        if matches!(kind, Kind::Wall | Kind::Gable) { let g = &mut parts.entry((kind as u8, key)).or_default().1; // always on the inside, whichever way the model's wall faces
+            let way = if n.with_y(0.0).dot(mid - heart) < 0.0 { -1.0 } else { 1.0 };
+            g.face(&back(0.13 * way), -n * way, side, if class == Class::Barn { (WOOD, [0.8, 0.7, 0.55]) } else { DRYWALL }); }
     };
     for (c, n, _, col) in &tris {
         let (lo, hi) = (c[0].p.min(c[1].p).min(c[2].p), c[0].p.max(c[1].p).max(c[2].p));

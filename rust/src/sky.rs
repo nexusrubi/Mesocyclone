@@ -66,7 +66,7 @@ fn turn(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, mut sky: ResMut<Sky>, 
     let s = sun(sky.hour);
     let up = s.y.asin().to_degrees();
     // exposure, then how bright clouds look (1 = by day)
-    let e = curve(up, &[(-9.0, Vec4::new(6.6, 0.10, 1.0, 0.0)), (-4.0, Vec4::new(8.4, 0.20, 0.75, 0.0)), (0.0, Vec4::new(10.6, 0.42, 0.35, 0.0)), (6.0, Vec4::new(12.5, 0.78, 0.08, 0.0)), (13.0, Vec4::new(13.35, 1.0, 0.0, 0.0))]);
+    let e = curve(up, &[(-9.0, Vec4::new(6.6, 0.22, 1.0, 0.0)), (-4.0, Vec4::new(8.4, 0.20, 0.75, 0.0)), (0.0, Vec4::new(10.6, 0.42, 0.35, 0.0)), (6.0, Vec4::new(12.5, 0.78, 0.08, 0.0)), (13.0, Vec4::new(13.35, 1.0, 0.0, 0.0))]);
     let t = curve(up, &[(-9.0, Vec4::new(0.55, 0.72, 1.15, 0.0)), (-3.0, Vec4::new(0.85, 0.74, 1.0, 0.0)), (1.0, Vec4::new(1.30, 0.80, 0.62, 0.0)), (7.0, Vec4::new(1.18, 0.92, 0.76, 0.0)), (16.0, Vec4::ONE)]);
     (sky.night, sky.tint) = (e.z, t.xyz());
     sky.nits = 9000.0 * e.y * 2f32.powf(e.x - 13.35);

@@ -22,7 +22,7 @@ static GRID: std::sync::LazyLock<UVec2> = std::sync::LazyLock::new(|| UVec2::new
 pub struct Weather { pub storm: Storm }
 #[derive(Resource, Clone, ExtractResource)]
 #[extract_app(RenderApp)]
-struct Pano { images: [Handle<Image>; 2], noise: Handle<Image> }
+pub struct Pano { images: [Handle<Image>; 2], pub noise: Handle<Image> }
 #[derive(Clone, Copy, Default, ShaderType)]
 struct Params { cam: Vec4, centre: Vec4, sun: Vec4, form: Vec4, kind: Vec4, rain: Vec4, tile: UVec4, extra: Vec4 }
 /// The tiles to draw this frame, and into which of the two panoramas.
@@ -65,7 +65,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(Update, (advance, plan).chain());
     app.sub_app_mut(RenderApp).add_systems(RenderStartup, pipeline).add_systems(Render, bind.in_set(RenderSystems::PrepareBindGroups)).add_systems(RenderGraph, march.before(bevy::core_pipeline::schedule::camera_driver));
 }
-fn setup(mut commands: Commands, shot: Res<Shot>, mut images: ResMut<Assets<Image>>, mut meshes: ResMut<Assets<Mesh>>, mut mats: ResMut<Assets<Dome>>) {
+pub fn setup(mut commands: Commands, shot: Res<Shot>, mut images: ResMut<Assets<Image>>, mut meshes: ResMut<Assets<Mesh>>, mut mats: ResMut<Assets<Dome>>) {
     let mut im = Image::new_target_texture(GRID.x * TILE, GRID.y * TILE, TextureFormat::Rgba16Float, None);
     im.asset_usage = RenderAssetUsages::RENDER_WORLD;
     im.texture_descriptor.usage = TextureUsages::COPY_DST | TextureUsages::STORAGE_BINDING | TextureUsages::TEXTURE_BINDING;
@@ -75,7 +75,7 @@ fn setup(mut commands: Commands, shot: Res<Shot>, mut images: ResMut<Assets<Imag
     commands.insert_resource(pano);
     let mut storm = Storm::new(shot.tornado, shot.class, shot.seed);
     // starts to the north-east and tracks across the player's road
-    (storm.x, storm.z, storm.dir, storm.v) = (shot.at[0], shot.at[1], 2.6, 11.0);
+    (storm.x, storm.z, storm.dir, storm.v) = (shot.at[0], shot.at[1], 2.6, 5.0);
     if shot.mature { storm.mature(); }
     commands.insert_resource(Weather { storm });
 }

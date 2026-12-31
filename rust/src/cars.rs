@@ -14,7 +14,10 @@ pub fn plugin(app: &mut App) { app.init_resource::<Switch>().add_systems(Startup
 
 fn setup(mut commands: Commands, server: Res<AssetServer>, shot: Res<Shot>) {
     let spec = by_id(&shot.car).unwrap_or(&sim::vehicles::VEHICLES[2]);
-    commands.spawn((Drive { car: Car::new(spec, -1.85, std::env::var("MESO_START").ok().and_then(|v| v.parse().ok()).unwrap_or(-62.0), 0.0), left: 0.0 }, Rig::default(), WorldAssetRoot(server.load(GltfAssetLabel::Scene(0).from_asset(format!("cars/{}.glb", spec.id)))), Transform::default()));
+    let mut car = Car::new(spec, -1.85, std::env::var("MESO_START").ok().and_then(|v| v.parse().ok()).unwrap_or(-62.0), 0.0);
+    // test pictures can start with the vehicle locked down
+    if std::env::var("MESO_DEPLOY").is_ok() { for _ in 0..240 { car.step(DT); } let _ = car.toggle_deploy(); for _ in 0..2640 { car.step(DT); } }
+    commands.spawn((Drive { car, left: 0.0 }, Rig::default(), WorldAssetRoot(server.load(GltfAssetLabel::Scene(0).from_asset(format!("cars/{}.glb", spec.id)))), Transform::default()));
 }
 /// Finish for the player's vehicle: a little more shine on the paint, and lamps that really glow. Two headlights light the road.
 fn finish(mut commands: Commands, mut done: Local<bool>, cars: Query<(Entity, &Rig, &Drive)>, kids: Query<&Children>, mats: Query<&MeshMaterial3d<StandardMaterial>>, mut all: ResMut<Assets<StandardMaterial>>, mut meshes: ResMut<Assets<Mesh>>) {
@@ -94,12 +97,14 @@ fn keys(keys: Res<ButtonInput<KeyCode>>, shot: Res<Shot>, mut cars: Query<&mut D
         let back = down && v < 0.8;
         d.car.input = Input { gas: if back { -0.7 } else { axis(up, false) }, brake: axis(down && !back, false), steer: axis(on(KeyCode::KeyA, KeyCode::ArrowLeft), on(KeyCode::KeyD, KeyCode::ArrowRight)), hand: keys.pressed(KeyCode::Space) };
         if let Some(g) = shot.gas { d.car.input = Input { gas: g, steer: ((d.car.pos.x + 1.85) * -0.05 - d.car.fwd().x * 0.8).clamp(-0.3, 0.3), ..d.car.input }; }
+        if keys.just_pressed(KeyCode::KeyR) { d.car.repair(); }
         if keys.just_pressed(KeyCode::KeyE) { let _ = d.car.toggle_deploy(); }
     }
 }
-fn simulate(time: Res<Time>, mut cars: Query<&mut Drive>, mut focus: ResMut<Focus>) {
+fn simulate(time: Res<Time>, weather: Option<Res<crate::storm::Weather>>, mut cars: Query<&mut Drive>, mut focus: ResMut<Focus>) {
     for mut d in &mut cars {
         d.left = (d.left + time.delta_secs_f64()).min(0.1);
+        if let Some(w) = &weather { d.car.wind = w.storm.on_vehicle(d.car.pos, time.elapsed_secs_f64(), d.car.torn); }
         while d.left >= DT { d.left -= DT; d.car.step(DT); }
         focus.0 = d.car.pos.as_vec3();
     }
@@ -147,23 +152,29 @@ fn pose(time: Res<Time>, mut cars: Query<(&Drive, &Rig, &mut Transform)>, mut pa
         }
         for &(e, home, i) in &rig.spikes {
             let (s, v) = (&c.spec.spikes[i], c.part(Part::Spikes(c.spec.spikes[i].stage)));
+            // snapped off: only the stub in the housing is left
+            let v = if c.torn { 0.0 } else { v };
             if let Ok(mut t) = parts.get_mut(e) { t.translation = home + s.dir.normalize().as_vec3() * (s.len * v * v * (3.0 - 2.0 * v)) as f32; }
         }
         if let Some((e, home)) = rig.blades && let Ok(mut t) = parts.get_mut(e) { t.rotation = home * Quat::from_rotation_z(time.elapsed_secs() * (2.0 + c.wind.length() as f32).min(40.0)); }
     }
 }
-fn camera(time: Res<Time>, shot: Res<Shot>, cars: Query<&Drive>, mut cam: Single<&mut Transform, With<Camera3d>>, mut smooth: Local<Option<Vec3>>) {
+fn camera(time: Res<Time>, inside: Option<Res<crate::funnel::Inside>>, shot: Res<Shot>, cars: Query<&Drive>, mut cam: Single<&mut Transform, With<Camera3d>>, mut smooth: Local<Option<Vec3>>) {
     let Ok(d) = cars.single() else { return };
     let c = &d.car;
     let at = c.pos.as_vec3();
+    // strong wind shakes the camera
+    let (t, k) = (time.elapsed_secs(), ((c.wind.length() as f32 * 2.237 - 70.0) / 130.0).clamp(0.0, 1.0) * 0.10 + inside.map_or(0.0, |i| i.0) * 0.12);
+    let shake = Vec3::new((t * 31.0).sin() + (t * 47.0).cos(), (t * 37.0).cos() + (t * 23.0).sin(), (t * 41.0).sin()) * k;
     if let Some([x, y, z, tx, ty, tz]) = shot.view() {
         // videos can keep the camera on the world instead of the vehicle
-        let base = if shot.path_keys.is_empty() || shot.gas.is_some() { at.with_y(0.0) } else { Vec3::new(-1.85, 0.0, -62.0) };
+        let base = if shot.path_keys.is_empty() || shot.gas.is_some() { at.with_y((at.y - 1.2).max(0.0) * 0.8) } else { Vec3::new(-1.85, 0.0, -62.0) };
         cam.translation = base + Vec3::new(x, y, z);
-        cam.look_at(base + Vec3::new(tx, ty, tz), Vec3::Y);
+        cam.look_at(base + Vec3::new(tx, ty, tz) + if !shot.video() { Vec3::ZERO } else { shake }, Vec3::Y);
         return;
     }
-    let f = c.fwd().as_vec3().with_y(0.0).normalize_or(Vec3::Z);
+    // in the air it keeps looking the same way while the vehicle tumbles
+    let f = if c.out.air && smooth.is_some() { (at - cam.translation).with_y(0.0).normalize_or(Vec3::Z) } else { c.fwd().as_vec3().with_y(0.0).normalize_or(Vec3::Z) };
     let want = at - f * (7.6 + c.speed().abs() as f32 * 0.05) + Vec3::Y * 2.1;
     let mut p = smooth.unwrap_or(want);
     // trails the heading, never the position, so speed doesn't leave it behind
@@ -171,5 +182,5 @@ fn camera(time: Res<Time>, shot: Res<Shot>, cars: Query<&Drive>, mut cam: Single
     p.y = p.y.max(sim::terrain::height(p.x as f64, p.z as f64) as f32 + 0.7);
     *smooth = Some(p);
     cam.translation = p;
-    cam.look_at(at + f * 3.0 + Vec3::Y * 0.7, Vec3::Y);
+    cam.look_at(at + f * 3.0 + Vec3::Y * 0.7 + shake, Vec3::Y);
 }

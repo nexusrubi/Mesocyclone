@@ -6,11 +6,13 @@ mod cars;
 mod funnel;
 mod grass;
 mod ground;
+mod gust;
 mod light;
 pub mod models;
 mod paving;
 mod shot;
 mod sky;
+mod sound;
 mod storm;
 mod town;
 mod wreck;
@@ -36,9 +38,9 @@ pub fn run() {
     let off = std::env::var("MESO_OFF").unwrap_or_default();
     app.add_plugins((shot::plugin, sky::plugin, light::plugin, cars::plugin));
     if !off.contains("ground") { app.add_plugins(ground::plugin); } else { app.insert_resource(ground::GroundReady(default())); }
-    if !off.contains("storm") { app.add_plugins(storm::plugin); }
+    if !off.contains("storm") { app.add_plugins((storm::plugin, sound::plugin)); }
     if !off.contains("grass") { app.add_plugins(grass::plugin); }
-    if !off.contains("funnel") { app.add_plugins(funnel::plugin); }
+    if !off.contains("funnel") { app.add_plugins((funnel::plugin, gust::plugin)); }
     if !off.contains("town") { app.add_plugins((paving::plugin, town::plugin, wreck::plugin)); }
     app.run();
 }

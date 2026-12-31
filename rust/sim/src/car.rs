@@ -78,6 +78,7 @@ pub struct Car {
     pub stage: Vec<f64>,
     pub want: bool,
     pub anchors: Vec<Anchor>,
+    /// The spikes have snapped. They stay broken until the vehicle is repaired.
     pub torn: bool,
     /// In a crosswind the windward flap goes first: +1 left, -1 right, 0 together.
     pub lead: f64,
@@ -162,9 +163,14 @@ impl Car {
         if self.want {
             let c = (self.q.inverse() * self.wind).x;
             self.lead = if c.abs() > 9.0 { -c.signum() } else { 0.0 };
-            self.torn = false;
         }
         Ok(())
+    }
+    /// New spikes, back on its wheels.
+    pub fn repair(&mut self) {
+        let f = self.fwd();
+        let (x, z) = (self.pos.x, self.pos.z);
+        *self = Self { wind: self.wind, ..Self::new(self.spec, x, z, f.x.atan2(f.z)) };
     }
     fn run_stages(&mut self, dt: f64) {
         let s = self.spec.stages;
@@ -294,24 +300,31 @@ impl Car {
         }
         self.out.gap = gap;
         self.out.seal = (1.0 - (gap - 0.015) / 0.12).clamp(0.0, 1.0);
+        // once the spikes snap, the wind gets under it and it goes
+        let loose = self.torn && self.busy();
+        if loose { self.out.seal = 0.0; }
 
         // wind and drag
         let inv = self.q.inverse();
         let rel = self.wind - self.vel;
         let loc = inv * rel;
         let q = 0.5 * RHO * rel.length();
-        let air = DVec3::new(q * s.area.x * s.cd.0 * loc.x, q * s.area.y * 0.9 * loc.y, q * s.area.z * s.cd.1 * loc.z);
+        let air = DVec3::new(q * s.area.x * s.cd.0 * loc.x, q * s.area.y * if loose { 3.2 } else { 0.9 } * loc.y, q * s.area.z * s.cd.1 * loc.z);
         let horiz = loc.x * loc.x + loc.z * loc.z * 0.55;
-        let lift = 0.5 * RHO * s.area.y * (0.55 + (s.sealed_lift - 0.55) * self.out.seal) * horiz;
+        let lift = 0.5 * RHO * s.area.y * (0.55 + (s.sealed_lift - 0.55) * self.out.seal) * horiz * if loose { 1.9 } else { 1.0 };
         self.out.side = air.x.hypot(air.z);
         self.out.lift = lift;
         self.push(self.q * air, self.to_world(DVec3::new(0.0, 0.95, 0.1)));
         // lift acts nearer the windward edge, which is what flips cars
         let hl = loc.x.hypot(loc.z).max(1e-9);
-        self.push(self.up() * lift, self.to_world(DVec3::new(-loc.x / hl * h.x * 0.4, 0.8, s.com_z - loc.z / hl * h.z * 0.3)));
+        // a tumbling vehicle is lifted, never pressed down
+        let way = if loose { DVec3::Y * (1.0 - (self.pos.y - height(self.pos.x, self.pos.z)) / 70.0).max(0.0) } else { self.up() };
+        self.push(way * lift, self.to_world(DVec3::new(-loc.x / hl * h.x * 0.4, 0.8, s.com_z - loc.z / hl * h.z * 0.3)));
 
         // spikes: stiff springs that tear out past their limit
         if self.anchors.is_empty() {
+            // without spikes the rubber seal is all it has: once it slides, the seal is gone
+            if s.spikes.is_empty() && !self.stage.is_empty() && self.deployed() && self.vel.length() > 1.2 { self.torn = true; }
             self.out.strain = if self.torn { 1.0 } else { 0.0 };
         } else {
             let here = self.to_world(DVec3::ZERO);

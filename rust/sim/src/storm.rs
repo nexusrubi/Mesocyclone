@@ -22,10 +22,10 @@ const BABY: Shape = sh(2.5, 26.0, 1.6, 34.0, 0.14, 30.0, 16.0, 72.0, 17.0);
 
 pub struct KindInfo { pub kind: Kind, pub id: &'static str, pub name: &'static str, pub note: &'static str, pub ef: &'static str, pub odds: f64, pub shape: Shape }
 pub static KINDS: [KindInfo; 5] = [
-    KindInfo { kind: Kind::Rope, id: "rope", name: "Rope", note: "Thin and snaking. Small, but it can still be strong.", ef: "EF1", odds: 26.0, shape: sh(4.0, 13.0, 1.3, 105.0, 0.15, 36.0, 24.0, 105.0, 28.0) },
-    KindInfo { kind: Kind::Cone, id: "cone", name: "Cone", note: "Wide at the cloud, narrow at the ground.", ef: "EF2", odds: 30.0, shape: sh(13.0, 100.0, 1.35, 12.0, 0.28, 85.0, 45.0, 130.0, 50.0) },
-    KindInfo { kind: Kind::Vee, id: "vee", name: "V-shape", note: "Straight sides, very wide at the cloud base.", ef: "EF3", odds: 14.0, shape: sh(5.0, 235.0, 1.0, 4.0, 0.22, 105.0, 50.0, 155.0, 65.0) },
-    KindInfo { kind: Kind::Stove, id: "stove", name: "Stovepipe", note: "Nearly the same width from cloud to ground.", ef: "EF4", odds: 16.0, shape: sh(58.0, 62.0, 1.0, 10.0, 0.16, 140.0, 55.0, 180.0, 80.0) },
+    KindInfo { kind: Kind::Rope, id: "rope", name: "Rope", note: "Thin and snaking. Small, but it can still be strong.", ef: "EF1", odds: 26.0, shape: sh(8.0, 22.0, 1.5, 95.0, 0.18, 36.0, 24.0, 105.0, 28.0) },
+    KindInfo { kind: Kind::Cone, id: "cone", name: "Cone", note: "Wider at the cloud than at the ground.", ef: "EF2", odds: 30.0, shape: sh(46.0, 128.0, 2.1, 26.0, 0.34, 85.0, 45.0, 135.0, 66.0) },
+    KindInfo { kind: Kind::Vee, id: "vee", name: "V-shape", note: "Straight sides, very wide at the cloud base.", ef: "EF3", odds: 14.0, shape: sh(30.0, 225.0, 1.25, 12.0, 0.27, 105.0, 50.0, 160.0, 72.0) },
+    KindInfo { kind: Kind::Stove, id: "stove", name: "Stovepipe", note: "Nearly the same width from cloud to ground.", ef: "EF4", odds: 16.0, shape: sh(64.0, 76.0, 1.6, 16.0, 0.20, 140.0, 55.0, 180.0, 80.0) },
     KindInfo { kind: Kind::Wedge, id: "wedge", name: "Wedge", note: "Wider than it is tall. The most dangerous to approach.", ef: "EF5", odds: 14.0, shape: sh(170.0, 520.0, 0.85, 6.0, 0.3, 300.0, 80.0, 215.0, 200.0) },
 ];
 impl Kind { pub fn info(self) -> &'static KindInfo { &KINDS[self as usize] } }
@@ -177,6 +177,19 @@ impl Storm {
         }
     }
     pub fn down(&self) -> bool { self.phase >= Phase::Tornado && self.power > 0.3 }
+    /// All the air a vehicle feels. One that has broken loose is also drawn in towards the core.
+    pub fn on_vehicle(&self, p: DVec3, time: f64, loose: bool) -> DVec3 {
+        let v = self.wind(p.x, p.z, time) + DVec3::Y * self.updraft(p.x, p.y, p.z);
+        if !loose { return v; }
+        let to = DVec3::new(self.x - p.x, 0.0, self.z - p.z);
+        let r = to.length() / self.shape.core.max(1.0);
+        v + to.normalize_or_zero() * (self.shape.wind / 2.237 * self.power * 1.5 * ((r - 0.25) / 0.5).clamp(0.0, 1.0) * (-(r - 1.0).max(0.0) * 1.2).exp())
+    }
+    /// Rising air inside the tornado, m/s.
+    pub fn updraft(&self, x: f64, y: f64, z: f64) -> f64 {
+        let r = (x - self.x).hypot(z - self.z) / self.shape.core.max(1.0);
+        self.power * self.shape.wind / 2.237 * 0.42 * (-(r - 0.7).powi(2) * 1.4).exp() * (1.0 - y / 260.0).max(0.0)
+    }
     /// Inflow toward the storm plus a counterclockwise vortex, strongest at the edge of the core. m/s.
     pub fn wind(&self, x: f64, z: f64, time: f64) -> DVec3 {
         let (s, dx, dz) = (&self.shape, x - self.x, z - self.z);

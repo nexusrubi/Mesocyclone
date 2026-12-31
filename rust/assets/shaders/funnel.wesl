@@ -1,66 +1,87 @@
-import bevy_pbr::render::{mesh_view_bindings::view, view_transformations::{position_view_to_clip, position_world_to_view}};
-struct Look { gnd_top: vec4<f32>, shape: vec4<f32>, look: vec4<f32>, form: vec4<f32>, sun: vec4<f32>, state: vec4<f32>, light: vec4<f32>, flash: vec4<f32> }
+// The tornado as one dense, turning cloud: marched through step by step, with soft torn edges and no dust.
+import bevy_pbr::prepass::utils::prepass_depth;
+import bevy_pbr::render::{mesh_view_bindings::view, view_transformations::position_world_to_clip};
+struct Look { gnd_top: vec4<f32>, shape: vec4<f32>, form: vec4<f32>, sun: vec4<f32>, state: vec4<f32>, light: vec4<f32>, flash: vec4<f32> }
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> u: Look;
-@group(constants::MATERIAL_BIND_GROUP) @binding(1) var map: texture_2d<f32>;
-@group(constants::MATERIAL_BIND_GROUP) @binding(2) var map_s: sampler;
-struct Vertex { @location(0) corner: vec3<f32>, @location(1) seed: vec4<f32> }
-struct Out { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32>, @location(1) q: vec2<f32>, @location(2) n: vec3<f32>, @location(3) x: vec3<f32>, @location(4) y: vec3<f32>, @location(5) col: vec3<f32>, @location(6) a: f32, @location(7) dist: f32, @location(8) kind: f32 }
-const CL: vec3<f32> = vec3(0.070, 0.080, 0.084);
+@group(constants::MATERIAL_BIND_GROUP) @binding(1) var noise_t: texture_3d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(2) var noise_s: sampler;
+struct Out { @builtin(position) clip: vec4<f32>, @location(0) p: vec3<f32> }
+struct Frag { @location(0) color: vec4<f32>, @builtin(frag_depth) depth: f32 }
 const TOP: f32 = 415.0;
-fn axis(k: f32, t: f32) -> vec2<f32> { let b = u.shape.w * k * (1.0 - k) * 4.0; return mix(u.gnd_top.xy, u.gnd_top.zw, k * k * (3.0 - 2.0 * k)) + b * vec2(sin(k * 5.2 + t * 0.22 + 0.9), cos(k * 3.9 - t * 0.17)); }
-fn rad(k: f32) -> f32 { return mix(u.shape.x, u.shape.y, pow(k, u.shape.z)) + (u.shape.y * 0.10 + 16.0) * pow(smoothstep(0.74, 1.0, k), 2.0); }
+const HIGH: f32 = 372.0;
+fn n2(p: vec3<f32>) -> vec2<f32> { return textureSampleLevel(noise_t, noise_s, p, 0.0).rg; }
+fn axis(k: f32) -> vec2<f32> { let t = u.state.w; let b = u.shape.w * k * (1.0 - k) * 4.0; return mix(u.gnd_top.xy, u.gnd_top.zw, k * k * (3.0 - 2.0 * k)) + b * vec2(sin(k * 5.2 + t * 0.22 + 0.9), cos(k * 3.9 - t * 0.17)); }
+fn size() -> vec3<f32> { let r = max(u.shape.x, u.shape.y) * 1.25 + u.shape.w * 1.1 + 170.0; return vec3(abs(u.gnd_top.x - u.gnd_top.z) * 0.5 + r, HIGH * 0.5, abs(u.gnd_top.y - u.gnd_top.w) * 0.5 + r); }
+fn middle() -> vec3<f32> { return vec3((u.gnd_top.xy + u.gnd_top.zw) * 0.5, HIGH * 0.5 - 2.0).xzy; }
 
 @vertex
-fn vertex(v: Vertex) -> Out {
-    var out: Out;
-    let s1 = v.seed.x; let s2 = v.seed.y; let s3 = v.seed.z; let s4 = v.seed.w; let kind = v.corner.z;
-    let gnd = u.gnd_top.xy; let top = u.gnd_top.zw; let shape = u.shape; let look = u.look; let touch_ = u.state.x; let power = u.state.y; let spin = u.state.z; let time = u.state.w;
-    var p: vec3<f32>; var vel: vec3<f32>; var size: f32; var a: f32; var col: vec3<f32>; var o2: vec2<f32>; var bump = 0.55;
-    if kind < 0.5 { // condensation funnel: climbs the vortex wall
-        let life = mix(9.0, 15.0, s4); let k = fract(s1 + time / life); var r = rad(k) * (1.03 - 0.12 * s2 * s2);
-        let an = s3 * 6.2832 - k * life * clamp(75.0 / (shape.x + shape.y * 0.3 + 14.0), 0.42, 3.0) - k * 1.4; let c = axis(k, time);
-        // slow waves and torn edges, so the wall never looks like a solid tube
-        r *= 1.0 + look.x * 0.16 * sin(an * 2.0 + k * 3.0 + time * 0.5) + look.x * 0.22 * sin(k * 13.0 - time * 0.7 + s3 * 2.0) * k; r += s4 * s4 * s4 * look.x * (r * 0.45 + 9.0);
-        o2 = vec2(cos(an), sin(an)); p = vec3(c.x + o2.x * r, k * TOP, c.y + o2.y * r); vel = vec3(o2.y, 0.35, -o2.x);
-        size = clamp(r * mix(0.08, 0.22, s4) + 2.6, 3.0, 30.0); let cut = 1.0 - touch_;
-        a = 0.42 * (1.0 - 0.5 * s4 * s4) * smoothstep(cut - 0.02, cut + 0.10, k) * (1.0 - smoothstep(0.84, 1.0, k));
-        col = mix(CL * 1.2, CL, smoothstep(0.2, 0.9, k)) * (1.0 + 0.22 * (s1 - 0.5)); col = mix(col, vec3(0.135, 0.112, 0.086), (1.0 - smoothstep(0.0, look.z * 2.0, p.y)) * 0.6);
-    } else if kind < 1.5 { // debris cloud: flung out, lifted, falling back
-        let life = mix(3.5, 8.0, s4); let ph = fract(s1 + time / life); let r = max(shape.x * 0.8, 8.0) + look.y * mix(0.35, 1.05, s2) * (0.25 + 0.75 * sin(ph * 2.2));
-        let y = look.z * mix(0.10, 2.4, s4 * s4) * sin(ph * 3.0) * (1.1 - 0.6 * r / (look.y * 1.3)); let an = s3 * 6.2832 - ph * life * clamp(62.0 / (r * 0.55 + 16.0), 0.35, 2.6);
-        o2 = vec2(cos(an), sin(an)); p = vec3(gnd.x + o2.x * r, max(y, 1.0) + 2.0, gnd.y + o2.y * r); vel = vec3(o2.y, 0.2, -o2.x);
-        size = mix(0.07, 0.20, s3) * look.y * (0.6 + 0.7 * ph) + 3.0; a = 0.36 * (0.25 + 0.75 * smoothstep(-0.4, 0.8, sin(an * 3.0 + s4 * 4.0 + r * 0.05))) * smoothstep(0.0, 0.15, ph) * (1.0 - smoothstep(0.55, 1.0, ph)) * power;
-        col = mix(vec3(0.175, 0.142, 0.106), vec3(0.105, 0.090, 0.073), s4); bump = 0.8;
-    } else if kind < 2.5 { // wall cloud: ragged lowered ring turning under the base
-        let r = (175.0 + shape.y * 0.8) * mix(0.25, 1.25, sqrt(s2)); let an = s3 * 6.2832 - spin * 9.0 * (1.4 - 0.5 * s2); o2 = vec2(cos(an), sin(an)); let lob = 0.5 + 0.5 * sin(an * 2.0 + time * 0.16 + 1.0);
-        p = vec3(top.x + o2.x * r, 248.0 + s2 * 48.0 + 40.0 * (s4 - 0.5) - 18.0 * lob + 10.0 * sin(time * 0.5 + s1 * 30.0), top.y + o2.y * r * 0.86); vel = vec3(o2.y, 0.0, -o2.x);
-        size = mix(11.0, 30.0, s1); a = 0.15 * smoothstep(0.75, 1.0, u.form.w) * (1.0 - smoothstep(0.8, 1.25, s2 * 1.25)); col = CL * mix(0.80, 0.98, 1.0 - s4); bump = 0.6;
-    } else if kind < 3.5 { // scud torn off the ground and pulled up into the wall cloud
-        let ph = fract(s1 + time / mix(14.0, 24.0, s4)); let r = mix(520.0, 120.0, ph) + shape.y * 0.5; let an = s3 * 6.2832 - time * 0.10 - ph * 2.6; o2 = vec2(cos(an), sin(an));
-        p = vec3(top.x + o2.x * r, mix(150.0, 300.0, ph * ph) + s2 * 40.0, top.y + o2.y * r); vel = vec3(o2.y, 0.25, -o2.x); size = mix(10.0, 30.0, s2); a = 0.14 * sin(ph * 3.14159) * smoothstep(0.5, 0.95, u.form.w); col = CL * 1.1;
-    } else if kind < 4.5 { // inflow dust racing along the ground
-        let ph = fract(s1 + time / mix(5.0, 10.0, s4)); let r = mix(look.y * 3.2 + 160.0, look.y * 0.55, ph); let an = s3 * 6.2832 - ph * 2.3 - time * 0.05; o2 = vec2(cos(an), sin(an));
-        p = vec3(gnd.x + o2.x * r, 3.0 + s2 * 12.0, gnd.y + o2.y * r); vel = vec3(o2.y * 0.8 - o2.x * 0.6, 0.0, -o2.x * 0.8 - o2.y * 0.6); size = mix(10.0, 30.0, s2); a = 0.07 * sin(ph * 3.14159) * power; col = vec3(0.160, 0.135, 0.100);
-    } else { // solid debris: boards, branches, sheet metal
-        let life = mix(4.0, 11.0, s4); let ph = fract(s1 + time / life); let r = shape.x + look.y * mix(0.15, 0.95, s2); let an = s3 * 6.2832 - ph * life * clamp(75.0 / (r * 0.6 + 14.0), 0.5, 3.0); o2 = vec2(cos(an), sin(an));
-        p = vec3(gnd.x + o2.x * r, (look.z * 2.6 * s4 + 20.0) * sin(ph * 3.0) + 3.0, gnd.y + o2.y * r); vel = vec3(o2.y, 0.4 * cos(ph * 3.0), -o2.x); size = mix(0.5, 1.5, s2 * s2) * (0.4 + 0.6 * abs(sin(time * 7.0 * s3 + s1 * 20.0))); a = power; col = vec3(0.030, 0.026, 0.022);
-    }
-    var e = position_world_to_view(p); let centre = select(gnd, top, kind > 1.5 && kind < 3.5);
-    let mid = position_world_to_view(vec3(centre.x, p.y, centre.y)).z; let slice = floor(clamp((mid - e.z) / max(length(p.xz - centre), 40.0) * 0.5 + 0.5, 0.0, 0.999) * 4.0);
-    let r3 = mat3x3(view.view_from_world[0].xyz, view.view_from_world[1].xyz, view.view_from_world[2].xyz);
-    let vv = r3 * vel; let dir = normalize(vv.xy + vec2(1e-4, 0.0)); let stretch = select(1.0 + 0.35 * length(vv.xy) * select(0.45, 1.0, kind < 0.5 || kind > 3.5), 1.6, kind > 4.5); let q = v.corner.xy;
-    e = vec3(e.xy + (dir * q.x * stretch + vec2(-dir.y, dir.x) * q.y) * size, e.z);
-    out.clip = position_view_to_clip(e); if slice != u.sun.w || a <= 0.0 { out.clip = vec4(2.0, 2.0, 2.0, 1.0); }
-    out.dist = -e.z; out.kind = kind; let ce = floor(s1 * 3.999); out.uv = (vec2(ce % 2.0, floor(ce * 0.5)) + q * 0.488 + 0.5) * 0.5; out.q = q; out.a = a * smoothstep(1.0, 12.0, -e.z);
-    let back = transpose(r3); out.n = normalize(vec3(o2.x, 0.12, o2.y)); out.x = back * vec3(dir, 0.0) * bump; out.y = back * vec3(-dir.y, dir.x, 0.0) * bump; out.col = col;
-    return out;
+fn vertex(@location(0) v: vec3<f32>) -> Out { var o: Out; o.p = middle() + v * 2.0 * size(); o.clip = position_world_to_clip(o.p); return o; }
+
+// distance to the wall before it is roughened, and the radius here
+fn wall(p: vec3<f32>) -> vec3<f32> {
+    let k = clamp(p.y / TOP, 0.0, 1.0); let q = p.xz - axis(k);
+    // the funnel widens smoothly into the cloud above it
+    var r = mix(u.shape.x, u.shape.y, pow(k, u.shape.z)) + (26.0 + u.shape.y * 0.30) * exp((p.y - 318.0) / 34.0);
+    let cut = (1.0 - u.state.x) * 330.0; let tip = clamp((p.y - cut) / (40.0 + 0.45 * cut), 0.0, 1.0);
+    if cut > 4.0 { r *= sqrt(tip); }
+    var d = length(q) - r; if cut > 4.0 { d = max(d, cut - p.y); }
+    return vec3(d, r, k);
+}
+fn turned(p: vec3<f32>, r: f32) -> vec3<f32> {
+    let a = u.state.w * clamp(48.0 / (u.shape.x + u.shape.y * 0.3 + 14.0), 0.20, 1.5) + p.y * 0.006; let c = cos(a); let s = sin(a);
+    let q = p.xz - axis(clamp(p.y / TOP, 0.0, 1.0)); return vec3(c * q.x + s * q.y, p.y - u.state.w * 5.0, c * q.y - s * q.x);
+}
+// big soft bulges first, then torn wisps
+fn rough(p: vec3<f32>, r: f32) -> vec2<f32> {
+    let t = turned(p, r); let ragged = u.form.x; let amp = min(r * 0.34, 9.0 + r * 0.10) * (0.35 + ragged * 1.6);
+    let a = n2(t * vec3(1.0, 0.45, 1.0) / (r * 5.0 + 110.0)); let b = n2(t.zxy / 118.0 + 0.4);
+    return vec2((a.x - 0.5) * amp * 1.5 + (a.y - 0.5) * amp * 0.8 + (b.y - 0.5) * min(r * 0.16, 9.0), b.x);
+}
+
+// how far the solid world is along this ray
+fn seen(clip: vec4<f32>, rd: vec3<f32>) -> f32 {
+    var d = 1e6;
+    @if(DEPTH_PREPASS) { let z = prepass_depth(clip, 0u); if z > 0.0 { d = view.clip_from_view[3][2] / z / max(dot(rd, -view.world_from_view[2].xyz), 0.05); } }
+    return d;
 }
 @fragment
-fn fragment(in: Out) -> @location(0) vec4<f32> {
-    let t = textureSample(map, map_s, in.uv); var a = t.a * in.a; var n = normalize(in.n + in.x * (t.r - 0.5) * 0.5 + in.y * (t.g - 0.5) * 0.5);
-    if in.kind > 4.5 { a = in.a * step(abs(in.q.y), 0.35); n = in.n; }
-    if a < 0.004 { discard; }
-    var l = dot(n, u.sun.xyz) * 0.5 + 0.5; l *= l;
-    let c = mix(in.col * (0.62 * (0.9 + 0.2 * n.y) + vec3(0.52, 0.48, 0.43) * l), vec3(0.42, 0.47, 0.46), 1.0 - exp(-in.dist * 0.00004));
-    return vec4(c * u.light.rgb * u.light.w * view.exposure + c * u.flash.w * vec3(1.6, 1.9, 2.6), 1.0) * a;
+fn fragment(in: Out) -> Frag {
+    let ro = view.world_position; let rd = normalize(in.p - ro); let inv = 1.0 / (rd + vec3(1e-6)); let h = size();
+    let a = (middle() - h - ro) * inv; let b = (middle() + h - ro) * inv; let lo = min(a, b); let hi = max(a, b);
+    var t = max(max(lo.x, max(lo.y, lo.z)), 0.3 + u.form.y * 14.0); var end = min(hi.x, min(hi.y, hi.z)); let far = seen(in.clip, rd); end = min(end, far);
+    let within = u.form.y;
+    if end <= t && u.form.y < 0.01 { discard; }
+    let jit = fract(sin(dot(in.clip.xy, vec2(12.9898, 78.233)) + fract(u.state.w) * 7.0) * 43758.5);
+    var tr = 1.0; var col = vec3(0.0); var hit = -1.0; let sun = u.sun.xyz; 
+    if within > 0.01 { hit = 0.5; }
+    for (var i = 0; i < 110; i++) {
+        if t > end || tr < 0.012 + within * 0.03 || f32(i) > 110.0 - 80.0 * within { break; }
+        let p = ro + rd * t; let w = wall(p); let reach = min(w.y * 0.5, 55.0) + 9.0;
+        if w.x > reach { t += max((w.x - reach) * 0.72, 2.0); continue; }
+        let r = rough(p, w.y); let d = w.x - r.x; let soft = 2.2 + min(w.y * 0.09, 10.0);
+        if d > 0.0 { t += max(d * 0.55, 0.9 + t * 0.0012) * (0.75 + 0.5 * jit); continue; }
+        // thick inside, thinning out over the last few metres and up into the cloud base
+        let fade = 1.0 - smoothstep(262.0, 366.0, p.y + 34.0 * (r.y - 0.5));
+        let dense = smoothstep(0.0, soft, -d) * fade * 0.9 / soft * mix(1.0, smoothstep(14.0, 70.0, t) * 0.35, within); let st = max(soft * 0.45, 1.2 + t * 0.0012) * (1.0 + within * 1.6); let al = 1.0 - exp(-dense * st);
+        if al > 0.001 {
+            // which way this bit of cloud faces, from how the wall changes around it
+            let q = p.xz - axis(w.z); let out = normalize(vec3(q.x, 0.0, q.y) + vec3(1e-4)); let e = 5.0 + w.y * 0.12; let side = vec3(-out.z, 0.0, out.x);
+            let ds = rough(p + side * e, w.y).x - r.x; let du = rough(p + vec3(0.0, e, 0.0), w.y).x - r.x; let lean = (w.y - wall(p + vec3(0.0, e, 0.0)).y) / e;
+            let n = normalize(out + vec3(0.0, lean * 0.8, 0.0) - (side * ds + vec3(0.0, du, 0.0)) / e * 0.9);
+            let lit = dot(n, sun) * 0.5 + 0.5; let crease = clamp(1.0 + r.x / (w.y * 0.30 + 5.0), 0.78, 1.10);
+            let high = smoothstep(150.0, 330.0, p.y);
+            var c = mix(vec3(0.092, 0.108, 0.119), vec3(0.052, 0.068, 0.076), high) * (0.72 + 0.28 * n.y) + mix(vec3(0.215, 0.198, 0.174), vec3(0.060, 0.056, 0.050), high) * lit * lit * lit;
+            c *= crease * (0.86 + 0.28 * r.y);
+            col += tr * al * c; tr *= 1.0 - al; if hit < 0.0 && tr < 0.75 { hit = t; }
+        }
+        t += st * (0.8 + 0.4 * jit);
+    }
+    let alpha = 1.0 - tr; if alpha < 0.01 { discard; }
+    if hit < 0.0 { hit = min(t, end); }
+    // distance haze
+    col = mix(col, vec3(0.42, 0.47, 0.46) * alpha, 1.0 - exp(-hit * 0.00006));
+    let cp = position_world_to_clip(ro + rd * hit);
+    var o: Frag; o.depth = clamp(cp.z / cp.w, 0.0, 1.0);
+    o.color = vec4(col * u.light.rgb * u.light.w * view.exposure + col * u.flash.w * vec3(1.6, 1.9, 2.6), alpha);
+    return o;
 }
