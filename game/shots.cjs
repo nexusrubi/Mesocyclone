@@ -1,0 +1,6 @@
+// Stills of the storm. usage: node game/shots.cjs OUT.png '[["cone",{"storm":"lp","e":[0,3,4000],"t":[0,900,0],"fov":60}]]'
+const { chromium } = require('playwright'), http = require('http'), fs = require('fs'), path = require('path'), root = path.join(__dirname, '..'), out = process.argv[2], list = JSON.parse(process.argv[3]);
+const srv = http.createServer((q, r) => { const p = path.join(root, q.url); if (!fs.existsSync(p)) { r.statusCode = 404; return r.end(); } r.setHeader('content-type', p.endsWith('.html') ? 'text/html' : 'text/javascript'); r.end(fs.readFileSync(p)); }).listen(0, async () => {
+  const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }), g = await b.newPage({ viewport: { width: 1280, height: 720 } }); g.on('pageerror', e => console.log('ERROR', e.message)); g.on('console', m => m.type() === 'error' && console.log(m.text().slice(0, 900)));
+  await g.goto(`http://127.0.0.1:${srv.address().port}/game/shots.html`); await g.waitForFunction(() => document.title === 'ready', null, { timeout: 30000 }); let i = 0; for (const [t, o] of list) { await g.evaluate(([t, o]) => shot(t, o), [t, o]); await g.screenshot({ path: out.replace('.png', `-${i++}.png`), timeout: 60000 }); } await b.close(); srv.close();
+});

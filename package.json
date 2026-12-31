@@ -1,0 +1,3 @@
+{ "name": "mesocyclone", "private": true, "type": "module",
+  "scripts": { "test": "node test/physics.test.js", "start": "npx serve ." },
+  "devDependencies": { "three": "0.170.0" } }

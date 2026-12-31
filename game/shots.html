@@ -1,0 +1,8 @@
+<!DOCTYPE html><meta charset="utf-8"><style>body{margin:0;background:#000}</style><script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js"}}</script>
+<script type="module">
+import * as T from 'three';import{Storm,TYPES,STORMS}from'./storm.js';
+const r=new T.WebGLRenderer({preserveDrawingBuffer:true});r.setSize(1280,720);document.body.append(r.domElement);const s=new Storm(r,1);s.quality(1792,640,100,2,1,1);s.size(1280,720);
+const sc=new T.Scene();sc.add(new T.Mesh(new T.PlaneGeometry(40000,40000).rotateX(-Math.PI/2),new T.ShaderMaterial({vertexShader:'varying vec3 p;void main(){p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:`varying vec3 p;void main(){vec2 id=floor(p.xz/vec2(420.,300.));float k=fract(sin(dot(id,vec2(12.98,78.2)))*43758.5);vec3 c=k<.35?vec3(.055,.075,.02):k<.7?vec3(.15,.11,.04):vec3(.06,.042,.026);gl_FragColor=vec4(mix(c*.75,vec3(.36,.36,.33),1.-exp(-distance(p,cameraPosition)*.00012)),1.);}`})));
+const cam=new T.PerspectiveCamera(50,16/9,.5,30000);
+window.shot=(type,o)=>{const t=TYPES[type];s.setType(t);s.setStorm(STORMS[o.storm??'classic']);s.u.form.value.set(...(o.form??[1,1,1,1]));s.u.touch.value=o.touch??1;s.u.power.value=o.power??o.touch??1;s.u.spin.value=o.spin??1;s.u.seed.value=o.seed??.1;s.u.flash.value=o.flash??0;cam.fov=o.fov;cam.position.set(...o.e);cam.updateProjectionMatrix();cam.lookAt(...o.t);s.repaint();s.render(sc,cam,o.time??40);return true};document.title='ready';
+</script>

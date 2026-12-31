@@ -1,0 +1,5 @@
+// How the body moves on its springs. usage: node test/feel.mjs
+import { Vehicle, MPH } from '../sim.js'; import { VEHICLES } from '../vehicles.js'; const dt = 1 / 120, deg = 57.3;
+for (const id in VEHICLES) { const c = new Vehicle(VEHICLES[id], 0, 100), run = (s, f) => { let m = 0; for (let t = 0; t < s; t += dt) { c.step(dt); m = Math.max(m, Math.abs(f?.() ?? 0)); } return m; }, P = () => Math.asin(c.fwd.y) * deg, R = () => { const { x, y, z, w } = c.q; return Math.asin(2 * (x * y + w * z)) * deg; };
+  run(2); c.input.gas = 1; const squat = run(2, P); run(6); c.input.gas = 0; c.input.brake = 1; const dive = run(2, P); c.input.brake = 0; c.input.gas = 1; run(4); c.input.gas = .3; c.input.steer = 1; const roll = run(3, R), v = c.speed * MPH; const o = new Vehicle(VEHICLES[id], 60, 140); let b = 0, lo = 9, hi = -9; o.input.gas = .6; for (let t = 0; t < 8; t += dt) { o.step(dt); if (t > 4) { const h = o.wheels[0].x; lo = Math.min(lo, h); hi = Math.max(hi, h); } }
+  console.log(id.padEnd(5), `squat ${squat.toFixed(1)}° dive ${dive.toFixed(1)}° roll ${roll.toFixed(1)}° at ${v.toFixed(0)}mph, field wheel travel ${((hi - lo) * 100).toFixed(0)} cm`); }
